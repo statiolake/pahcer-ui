@@ -6,9 +6,6 @@
   "publisher": "statiolake",
   "author": "statiolake",
   "license": "MIT",
-  "bin": {
-    "pahcer-ui": "./dist/pahcer-ui.js"
-  },
   "version": "0.5.0-beta.2",
   "engines": {
     "vscode": "^1.104.0"
@@ -265,17 +262,15 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run build",
-    "compile": "npm run check-types && npm run lint && node esbuild.js && node esbuild.webview.js && node esbuild.standalone.js && node esbuild.cli.js",
-    "build": "npm run check-types && npm run lint && node esbuild.js --production && node esbuild.webview.js --production && node esbuild.standalone.js --production && node esbuild.cli.js --production",
-    "cli": "node esbuild.cli.js --production && node dist/pahcer-ui.js",
-    "standalone:build": "node esbuild.standalone.js --production",
-    "standalone": "node esbuild.standalone.js && node esbuild.cli.js && node dist/pahcer-ui.js",
-    "standalone:package": "node scripts/packageStandalone.js",
+    "compile": "npm run check-types && npm run lint && node esbuild.js && node esbuild.webview.js && node esbuild.standalone.js",
+    "build": "npm run check-types && npm run lint && node esbuild.js --production && node esbuild.webview.js --production && node esbuild.standalone.js",
+    "standalone:build": "node esbuild.standalone.js",
+    "standalone": "node esbuild.standalone.js && go run ./cmd/pahcer-ui",
     "package": "vsce package --no-dependencies",
     "package:pre-release": "vsce package --no-dependencies --pre-release",
     "publish": "npm run publish:vsce && npm run publish:ovsx",
     "publish:pre-release": "npm run publish:vsce:pre-release && npm run publish:ovsx:pre-release",
-    "test": "node esbuild.tests.js --run",
+    "test": "node esbuild.tests.js --run && go test ./...",
     "check-types": "tsc --noEmit",
     "lint": "eslint packages && biome check .",
     "format": "biome check --write . && biome format --write .",
@@ -287,7 +282,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.0",
-    "@electron/packager": "^20.3.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
     "@types/react": "^19.2.0",
@@ -299,7 +293,6 @@
     "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "^3.6.2",
     "chart.js": "^4.5.0",
-    "electron": "^45.1.0",
     "esbuild": "^0.25.10",
     "eslint": "^9.36.0",
     "npm-run-all": "^4.1.5",

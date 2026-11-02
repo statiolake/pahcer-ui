@@ -48,26 +48,23 @@ AtCoder Heuristic Contest (AHC) のローカルテスト並列実行ツール「
 
 ## スタンドアロン版 (macOS)
 
-VS Code を使わずに、同じ UI を単独のアプリ (Electron) として開けます。ビジュアライザは VS Code 版と同じく任意の HTML / JavaScript / WASM を実行できます。
-
-- ワークスペースごとに 1 つのウィンドウを開きます。同じワークスペースをもう一度開くと、既存のウィンドウが前面に出ます。
-- アプリは常駐し、⌘W でウィンドウを閉じても残ります。⌘Q で終了します。
-- ⌘O でフォルダを選んで開けます。
+VS Code を使わずに、同じ機能を軽量なネイティブアプリとして開けます。Go の単一バイナリで、画面は OS の WebView (WKWebView) です。
 
 ```bash
-# アプリをビルドして dist/app に "Pahcer UI.app" を作る
-npm run standalone:package
+# C ツールチェーン (Xcode Command Line Tools) が必要です
+go install github.com/statiolake/vscode-pahcer-ui/cmd/pahcer-ui@develop
 
-# ターミナルから開く (pahcer_config.toml を含む祖先ディレクトリを自動検出)
-pahcer-ui                 # カレントディレクトリ
-pahcer-ui path/to/contest # 指定ディレクトリ
-pahcer-ui -C path/to/contest
-
-# 開発中は npm 経由で実行できる
-npm run standalone -- path/to/contest
+pahcer-ui                  # カレントディレクトリ (pahcer_config.toml を親方向に探索)
+pahcer-ui path/to/contest  # 指定ディレクトリ
+pahcer-ui --no-window      # ウィンドウを開かず、ブラウザ用の URL を表示
 ```
 
-CLI は `Pahcer UI.app` を `/Applications` から探します。別の場所にある場合は環境変数 `PAHCER_UI_APP` で指定してください。
+- 常駐アプリが 1 つだけ動き、ワークスペースごとに 1 ウィンドウを開きます。同じワークスペースをもう一度開くと、既存のウィンドウが前面に出ます。
+- ⌘W でウィンドウを閉じてもアプリは残ります。⌘Q で終了します。⌘O でフォルダを開けます。
+- ⌘R でテストを実行、⌘⇧R で結果を更新します。
+- 実行には `pahcer` が PATH に必要です。
+
+開発時は `npm run standalone -- path/to/contest` で、画面をビルドしてから起動できます。画面のバンドルは `internal/server/assets/app.js` にコミットされています。`packages/standalone/src/renderer` を変更したら `npm run standalone:build` で更新してください。
 
 ## ディレクトリ構造
 
@@ -97,10 +94,6 @@ npm install
 
 # ビルド
 npm run compile
-
-# 開発中のCLIをPATHに登録
-npm run build
-npm link
 
 # 拡張機能のデバッグ実行
 F5 キーを押す

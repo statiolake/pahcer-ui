@@ -1,5 +1,4 @@
-import { ComparisonViewReadModelService } from '@pahcer/core/application/services/comparisonViewReadModelService';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { fetchJson } from '../../../api';
 import { EmptyState } from '../../common/EmptyState';
@@ -10,196 +9,73 @@ import type {
   ComparisonData,
   ComparisonExpressionValidation,
   ComparisonViewOptions,
-  ComparisonViewReadModelOptions,
+  ComparisonViewReadModel,
 } from './types';
 
 type ComparisonPanelProps = {
   data: ComparisonData | null;
   selectedCount: number;
   onShowVisualizer: (resultId: string, seed: number) => void;
+  onError: (error: unknown) => void;
 };
 
-type ReadModelInput = {
-  data: ComparisonData;
-  options: ComparisonViewReadModelOptions;
-};
+/** The view as derived by the core; it reports why points could not be evaluated. */
+type ComparisonView = ComparisonViewReadModel & { evaluationErrors: string[] | null };
+
+const ALL_VALID: ComparisonExpressionValidation = { xAxis: true, yAxis: true, filter: true };
 
 export function ComparisonPanel(props: ComparisonPanelProps) {
+  const { data, onError } = props;
   const [draftConfig, setDraftConfig] = useState<ComparisonViewOptions>(() =>
-    props.data ? toComparisonViewOptions(props.data.config) : DEFAULT_COMPARISON_CONFIG,
+    data ? toComparisonViewOptions(data.config) : DEFAULT_COMPARISON_CONFIG,
   );
-  const [lastValidConfig, setLastValidConfig] = useState<ComparisonViewOptions | null>(null);
-  const [readModelInput, setReadModelInput] = useState<ReadModelInput | null>(() =>
-    props.data
-      ? {
-          data: props.data,
-          options: toComparisonViewReadModelOptions(toComparisonViewOptions(props.data.config)),
-        }
-      : null,
-  );
-  const readModelService = useMemo(() => new ComparisonViewReadModelService(), []);
+  const [validation, setValidation] = useState(ALL_VALID);
+  // While an expression is being typed and does not parse, the last good view stays.
+  const [view, setView] = useState<ComparisonView | null>(null);
+  const [viewFilter, setViewFilter] = useState('');
+  const requestIdRef = useRef(0);
 
-  const draftValidation = useMemo(
-    () =>
-      readModelService.validateOptions({
-        xAxis: draftConfig.xAxis,
-        yAxis: draftConfig.yAxis,
-        filter: draftConfig.filter,
-      }),
-    [draftConfig.filter, draftConfig.xAxis, draftConfig.yAxis, readModelService],
-  );
-
-  const draftConfigIsValid = isComparisonConfigValid(draftValidation);
-
+  // A new selection starts from its saved settings. The config is part of the
+  // data, so comparing its content keeps the user's edits across refreshes.
+  const configKey = data ? JSON.stringify(data.config) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: data.config is what configKey encodes
   useEffect(() => {
-    if (!props.data || !draftConfigIsValid) {
-      return;
+    if (data) {
+      setDraftConfig(toComparisonViewOptions(data.config));
     }
+  }, [configKey]);
 
-    setLastValidConfig((current) =>
-      current && comparisonViewOptionsEqual(current, draftConfig) ? current : draftConfig,
-    );
-  }, [draftConfig, draftConfigIsValid, props.data]);
-
+  const executionIdsKey = data ? data.results.map((result) => result.id).join(',') : '';
   useEffect(() => {
-    if (!props.data) {
-      setLastValidConfig(null);
-      setReadModelInput(null);
-      return;
+    if (!executionIdsKey) {
+      requestIdRef.current++;
+      setView(null);
+      return undefined;
     }
-
-    const nextConfig = toComparisonViewOptions(props.data.config);
-    setDraftConfig(nextConfig);
-    setLastValidConfig(nextConfig);
-    setReadModelInput({
-      data: props.data,
-      options: toComparisonViewReadModelOptions(nextConfig),
-    });
-  }, [props.data]);
-
-  const lastValidFeatureString = lastValidConfig?.featureString;
-  const lastValidXAxis = lastValidConfig?.xAxis;
-  const lastValidYAxis = lastValidConfig?.yAxis;
-  const lastValidSkipFailed = lastValidConfig?.skipFailed;
-  const lastValidFilter = lastValidConfig?.filter;
-
-  const lastValidBestRankingInclude = lastValidConfig?.bestRankingInclude;
-  const lastValidBestRankingExclude = lastValidConfig?.bestRankingExclude;
-
-  useEffect(() => {
-    const data = props.data;
-    if (
-      !data ||
-      lastValidFeatureString === undefined ||
-      lastValidXAxis === undefined ||
-      lastValidYAxis === undefined ||
-      lastValidSkipFailed === undefined ||
-      lastValidFilter === undefined ||
-      lastValidBestRankingInclude === undefined ||
-      lastValidBestRankingExclude === undefined
-    ) {
-      return;
-    }
-
-    const nextOptions: ComparisonViewReadModelOptions = {
-      featureString: lastValidFeatureString,
-      xAxis: lastValidXAxis,
-      yAxis: lastValidYAxis,
-      skipFailed: lastValidSkipFailed,
-      filter: lastValidFilter,
-      bestRankingInclude: lastValidBestRankingInclude,
-      bestRankingExclude: lastValidBestRankingExclude,
-    };
+    const requestId = ++requestIdRef.current;
     const timeout = window.setTimeout(() => {
-      setReadModelInput((current) =>
-        current?.data === data && comparisonViewReadModelOptionsEqual(current.options, nextOptions)
-          ? current
-          : {
-              data,
-              options: nextOptions,
-            },
-      );
-    }, READ_MODEL_UPDATE_DELAY_MS);
-
-    return () => window.clearTimeout(timeout);
-  }, [
-    lastValidFeatureString,
-    lastValidBestRankingExclude,
-    lastValidBestRankingInclude,
-    lastValidFilter,
-    lastValidSkipFailed,
-    lastValidXAxis,
-    lastValidYAxis,
-    props.data,
-  ]);
-
-  const readModelData = readModelInput?.data ?? null;
-  const readModelFeatureString = readModelInput?.options.featureString;
-  const readModelXAxis = readModelInput?.options.xAxis;
-  const readModelYAxis = readModelInput?.options.yAxis;
-  const readModelSkipFailed = readModelInput?.options.skipFailed;
-  const readModelFilter = readModelInput?.options.filter;
-
-  const readModelBestRankingInclude = readModelInput?.options.bestRankingInclude;
-  const readModelBestRankingExclude = readModelInput?.options.bestRankingExclude;
-
-  const readModel = useMemo(() => {
-    if (
-      !readModelData ||
-      readModelFeatureString === undefined ||
-      readModelXAxis === undefined ||
-      readModelYAxis === undefined ||
-      readModelSkipFailed === undefined ||
-      readModelFilter === undefined ||
-      readModelBestRankingInclude === undefined ||
-      readModelBestRankingExclude === undefined
-    ) {
-      return null;
-    }
-
-    return readModelService.build(readModelData, {
-      featureString: readModelFeatureString,
-      xAxis: readModelXAxis,
-      yAxis: readModelYAxis,
-      skipFailed: readModelSkipFailed,
-      filter: readModelFilter,
-      bestRankingInclude: readModelBestRankingInclude,
-      bestRankingExclude: readModelBestRankingExclude,
-    });
-  }, [
-    readModelData,
-    readModelFeatureString,
-    readModelFilter,
-    readModelSkipFailed,
-    readModelXAxis,
-    readModelYAxis,
-    readModelBestRankingInclude,
-    readModelBestRankingExclude,
-    readModelService,
-  ]);
-
-  const activeReadModel = readModelData === props.data ? readModel : null;
-  const activeReadModelFilter = readModelData === props.data ? readModelFilter : undefined;
-
-  useEffect(() => {
-    if (
-      !props.data ||
-      !lastValidConfig ||
-      !draftConfigIsValid ||
-      !comparisonViewOptionsEqual(draftConfig, lastValidConfig)
-    ) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => {
-      void fetchJson('/api/comparison/config', {
+      void fetchJson<ComparisonView>('/api/comparison/view', {
         method: 'POST',
-        body: JSON.stringify(lastValidConfig),
-      }).catch(console.error);
-    }, 250);
-
+        body: JSON.stringify({ executionIds: executionIdsKey.split(','), options: draftConfig }),
+      })
+        .then(async (next) => {
+          if (requestIdRef.current !== requestId) {
+            return;
+          }
+          setValidation(next.validation);
+          if (isComparisonConfigValid(next.validation)) {
+            setView(next);
+            setViewFilter(draftConfig.filter);
+            await fetchJson('/api/comparison/config', {
+              method: 'POST',
+              body: JSON.stringify(draftConfig),
+            });
+          }
+        })
+        .catch(onError);
+    }, VIEW_UPDATE_DELAY_MS);
     return () => window.clearTimeout(timeout);
-  }, [draftConfig, draftConfigIsValid, lastValidConfig, props.data]);
+  }, [draftConfig, executionIdsKey, onError]);
 
   function updateDraftConfig(patch: Partial<ComparisonViewOptions>) {
     setDraftConfig((current) => ({ ...current, ...patch }));
@@ -207,13 +83,13 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
 
   return (
     <div className="panelContent">
-      {!props.data && props.selectedCount === 0 && (
+      {!data && props.selectedCount === 0 && (
         <EmptyState
           text="グラフを表示する実行を選択してください"
           hint="左の一覧から実行を選んでください。"
         />
       )}
-      {props.data && activeReadModel && activeReadModelFilter !== undefined && (
+      {data && view && (
         <>
           <ControlPanel
             featureString={draftConfig.featureString}
@@ -222,7 +98,7 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
             chartType={draftConfig.chartType}
             skipFailed={draftConfig.skipFailed}
             filter={draftConfig.filter}
-            validation={draftValidation}
+            validation={validation}
             onFeatureStringChange={(featureString) => updateDraftConfig({ featureString })}
             onXAxisChange={(xAxis) => updateDraftConfig({ xAxis })}
             onYAxisChange={(yAxis) => updateDraftConfig({ yAxis })}
@@ -231,15 +107,21 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
             onFilterChange={(filter) => updateDraftConfig({ filter })}
           />
 
+          {view.evaluationErrors && view.evaluationErrors.length > 0 && (
+            <div className="notice error" role="alert">
+              評価できなかった点があります: {view.evaluationErrors.join(' / ')}
+            </div>
+          )}
+
           <ComparisonChart
-            chart={activeReadModel.chart}
+            chart={view.chart}
             chartType={draftConfig.chartType}
             onShowVisualizer={props.onShowVisualizer}
           />
 
           <StatsTable
-            stats={activeReadModel.stats}
-            showsFilteredCount={activeReadModelFilter.trim() !== ''}
+            stats={view.stats}
+            showsFilteredCount={viewFilter.trim() !== ''}
             bestRankingInclude={draftConfig.bestRankingInclude}
             bestRankingExclude={draftConfig.bestRankingExclude}
             onBestRankingIncludeChange={(bestRankingInclude) =>
@@ -266,7 +148,7 @@ const DEFAULT_COMPARISON_CONFIG: ComparisonViewOptions = {
   bestRankingExclude: '',
 };
 
-const READ_MODEL_UPDATE_DELAY_MS = 120;
+const VIEW_UPDATE_DELAY_MS = 120;
 
 function toComparisonViewOptions(config: ComparisonData['config']): ComparisonViewOptions {
   return {
@@ -281,51 +163,6 @@ function toComparisonViewOptions(config: ComparisonData['config']): ComparisonVi
   };
 }
 
-function toComparisonViewReadModelOptions(
-  options: ComparisonViewOptions,
-): ComparisonViewReadModelOptions {
-  return {
-    featureString: options.featureString,
-    xAxis: options.xAxis,
-    yAxis: options.yAxis,
-    skipFailed: options.skipFailed,
-    filter: options.filter,
-    bestRankingInclude: options.bestRankingInclude,
-    bestRankingExclude: options.bestRankingExclude,
-  };
-}
-
 function isComparisonConfigValid(validation: ComparisonExpressionValidation): boolean {
   return validation.xAxis && validation.yAxis && validation.filter;
-}
-
-function comparisonViewOptionsEqual(
-  left: ComparisonViewOptions,
-  right: ComparisonViewOptions,
-): boolean {
-  return (
-    left.featureString === right.featureString &&
-    left.xAxis === right.xAxis &&
-    left.yAxis === right.yAxis &&
-    left.chartType === right.chartType &&
-    left.skipFailed === right.skipFailed &&
-    left.filter === right.filter &&
-    left.bestRankingInclude === right.bestRankingInclude &&
-    left.bestRankingExclude === right.bestRankingExclude
-  );
-}
-
-function comparisonViewReadModelOptionsEqual(
-  left: ComparisonViewReadModelOptions,
-  right: ComparisonViewReadModelOptions,
-): boolean {
-  return (
-    left.featureString === right.featureString &&
-    left.xAxis === right.xAxis &&
-    left.yAxis === right.yAxis &&
-    left.skipFailed === right.skipFailed &&
-    left.filter === right.filter &&
-    left.bestRankingInclude === right.bestRankingInclude &&
-    left.bestRankingExclude === right.bestRankingExclude
-  );
 }

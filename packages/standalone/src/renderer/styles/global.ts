@@ -434,10 +434,7 @@ main {
   left: 0;
   right: 0;
   height: var(--bar-base);
-  -webkit-app-region: drag;
 }
-.titleBar, .panelTabs { -webkit-app-region: drag; }
-.titleBar button, .panelTabs button, .panelTabs select, .panelTabs input { -webkit-app-region: no-drag; }
 /* Room for the native traffic lights. */
 .titleBar {
   flex: none;

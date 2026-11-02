@@ -1006,6 +1006,24 @@ export function App() {
   }, [status?.status]);
 
   useEffect(() => {
+    // The WKWebView lies under the title bar, so moving the window is requested
+    // from here. Controls in the bar keep their clicks.
+    function onMouseDown(event: MouseEvent) {
+      const target = event.target;
+      if (
+        event.button === 0 &&
+        target instanceof Element &&
+        target.closest('.titleBar, .panelTabs, .titleDrag') &&
+        !target.closest('button, input, select, a, .popover')
+      ) {
+        postWindowMessage(event.detail === 2 ? 'zoom' : 'drag');
+      }
+    }
+    window.addEventListener('mousedown', onMouseDown);
+    return () => window.removeEventListener('mousedown', onMouseDown);
+  }, []);
+
+  useEffect(() => {
     if (getPanelDisabledReason(activePanel) !== undefined) {
       setActivePanel('comparison');
     }
@@ -1113,7 +1131,7 @@ export function App() {
     : undefined;
   const visualizerExternalSrc =
     visualizerSrc && visualizerRequest
-      ? buildVisualizerCaseUrl(visualizerSrc, visualizerRequest)
+      ? buildVisualizerCaseUrl(visualizerSrc, visualizerRequest, status?.authToken ?? '')
       : visualizerSrc;
 
   return (
@@ -1240,6 +1258,7 @@ export function App() {
                 data={comparison}
                 selectedCount={selectedCount}
                 onShowVisualizer={(resultId, seed) => void openVisualizer(seed, resultId)}
+                onError={reportError}
               />
             )}
 
@@ -1310,6 +1329,15 @@ export function App() {
       )}
     </main>
   );
+}
+
+type NativeWindow = {
+  webkit?: { messageHandlers?: { pahcerWindow?: { postMessage(body: string): void } } };
+};
+
+/** Absent in a plain browser (--no-window), where the browser owns its window. */
+function postWindowMessage(body: 'drag' | 'zoom') {
+  (window as unknown as NativeWindow).webkit?.messageHandlers?.pahcerWindow?.postMessage(body);
 }
 
 function readPahcerUIRoute(): PahcerUIRoute {
@@ -1416,8 +1444,14 @@ function shortExecutionId(executionId: string): string {
   return executionId.length > 8 ? executionId.slice(0, 8) : executionId;
 }
 
-function buildVisualizerCaseUrl(src: string, request: VisualizerRequest): string {
+function buildVisualizerCaseUrl(
+  src: string,
+  request: VisualizerRequest,
+  authToken: string,
+): string {
   const url = new URL(src, window.location.href);
+  // The browser is a new client: the token authorizes it for this page.
+  url.searchParams.set('token', authToken);
   url.searchParams.set('seed', String(request.seed));
   url.searchParams.set('executionId', request.executionId);
   return url.toString();

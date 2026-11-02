@@ -32,6 +32,7 @@ export type StatusResponse = {
   defaultProjectName: string;
   preferences: WebPreferences;
   workspaceRoot: string;
+  authToken: string;
 };
 
 export type Panel = 'comparison' | 'case' | 'diff' | 'source' | 'visualizer' | 'initialize';

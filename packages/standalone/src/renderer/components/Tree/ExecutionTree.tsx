@@ -12,8 +12,7 @@ import { SummaryRow } from './SummaryRow';
 
 type ExecutionTreeProps = {
   stats: TreeExecutionStats[];
-  openExecutionId: string | null;
-  cases: TreeExecutionCases | null;
+  openExecutions: ReadonlyMap<string, TreeExecutionCases | null>;
   selectedExecutionIds: string[];
   selectedCase: { executionId: string; seed: number } | null;
   onToggleExecution: (executionId: string) => void;
@@ -74,7 +73,8 @@ export function ExecutionTree(props: ExecutionTreeProps) {
       <ul className="tree executionTree" aria-label="実行結果">
         {props.stats.map((stats, index) => {
           const description = executionDescription(stats.execution);
-          const isOpen = props.openExecutionId === stats.execution.id;
+          const isOpen = props.openExecutions.has(stats.execution.id);
+          const cases = props.openExecutions.get(stats.execution.id);
           const rowLabel = executionTreeLabel(stats);
           const status = executionStatusKind(stats);
           const hasCommitHash = Boolean(stats.execution.commitHash);
@@ -125,10 +125,10 @@ export function ExecutionTree(props: ExecutionTreeProps) {
                   />
                 </span>
               </div>
-              {isOpen && props.cases && (
+              {cases && (
                 <ul className="children" aria-label={`${rowLabel} のケース`}>
-                  <SummaryRow stats={props.cases.executionStats} />
-                  {props.cases.cases.map(({ testCase, relativeScore }) => (
+                  <SummaryRow stats={cases.executionStats} />
+                  {cases.cases.map(({ testCase, relativeScore }) => (
                     <CaseRow
                       key={`${testCase.executionId}:${testCase.seed}`}
                       testCase={testCase}

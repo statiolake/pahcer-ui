@@ -10,7 +10,6 @@ import {
   parsePahcerUIPath,
 } from '@pahcer/protocol/pahcerUIRoute';
 import { useCallback, useEffect, useRef, useState } from 'react';
-
 import { fetchJson } from './api';
 import { Button } from './components/common/Button';
 import { EmptyState } from './components/common/EmptyState';
@@ -46,6 +45,7 @@ import type {
   TreeData,
   WebPreferences,
 } from './types';
+import { useExpandedChildren } from './useExpandedChildren';
 import { formatSeed, toErrorMessage } from './utils/format';
 import { caseFileKindLabel, panelLabel } from './utils/labels';
 
@@ -95,10 +95,6 @@ export function App() {
   const [treeData, setTreeData] = useState<TreeData | null>(null);
   const [seeds, setSeeds] = useState<TreeSeedStats[]>([]);
   const [selectedExecutionIds, setSelectedExecutionIds] = useState<string[]>([]);
-  const [openExecutionId, setOpenExecutionId] = useState<string | null>(null);
-  const [executionCases, setExecutionCases] = useState<TreeExecutionCases | null>(null);
-  const [openSeed, setOpenSeed] = useState<number | null>(null);
-  const [seedExecutions, setSeedExecutions] = useState<TreeSeedExecution[]>([]);
   const [selectedCase, setSelectedCase] = useState<SelectedCase | null>(null);
   const [selectedCaseFileKind, setSelectedCaseFileKind] = useState<CaseFileKind>('input');
   const [comparison, setComparison] = useState<ComparisonData | null>(null);
@@ -135,12 +131,6 @@ export function App() {
   const toastIdRef = useRef(0);
   const comparisonRequestIdRef = useRef(0);
   const selectedExecutionIdsRef = useRef<string[]>(selectedExecutionIds);
-  const openExecutionIdRef = useRef<string | null>(openExecutionId);
-  const openSeedRef = useRef<number | null>(openSeed);
-  const executionCasesRequestIdRef = useRef(0);
-  const seedExecutionsRequestIdRef = useRef(0);
-  const executionCasesAbortControllerRef = useRef<AbortController | null>(null);
-  const seedExecutionsAbortControllerRef = useRef<AbortController | null>(null);
   const uiActionRequestIdRef = useRef(0);
   const caseFileRequestIdRef = useRef(0);
   const diffRequestIdRef = useRef(0);
@@ -157,21 +147,6 @@ export function App() {
   useEffect(() => {
     selectedExecutionIdsRef.current = selectedExecutionIds;
   }, [selectedExecutionIds]);
-
-  useEffect(() => {
-    openExecutionIdRef.current = openExecutionId;
-  }, [openExecutionId]);
-
-  useEffect(() => {
-    openSeedRef.current = openSeed;
-  }, [openSeed]);
-
-  useEffect(() => {
-    return () => {
-      executionCasesAbortControllerRef.current?.abort();
-      seedExecutionsAbortControllerRef.current?.abort();
-    };
-  }, []);
 
   const dismissToast = useCallback((id: number) => {
     setToasts((current) =>
@@ -244,22 +219,6 @@ export function App() {
     uiActionRequestIdRef.current = requestId;
     return requestId;
   }, []);
-
-  function invalidateExecutionCasesRequest() {
-    const requestId = executionCasesRequestIdRef.current + 1;
-    executionCasesRequestIdRef.current = requestId;
-    executionCasesAbortControllerRef.current?.abort();
-    executionCasesAbortControllerRef.current = null;
-    return requestId;
-  }
-
-  function invalidateSeedExecutionsRequest() {
-    const requestId = seedExecutionsRequestIdRef.current + 1;
-    seedExecutionsRequestIdRef.current = requestId;
-    seedExecutionsAbortControllerRef.current?.abort();
-    seedExecutionsAbortControllerRef.current = null;
-    return requestId;
-  }
 
   // 自動更新で同じ内容が返ってきたときは state を置き換えず、再描画（ちらつき）を避ける。
   const lastLoadedRef = useRef(new Map<string, string>());
@@ -375,106 +334,32 @@ export function App() {
     }
   }
 
-  async function openExecution(executionId: string) {
-    const nextOpenExecutionId = openExecutionIdRef.current === executionId ? null : executionId;
-    const requestId = invalidateExecutionCasesRequest();
-    invalidateSeedExecutionsRequest();
-
-    openExecutionIdRef.current = nextOpenExecutionId;
-    openSeedRef.current = null;
-    setOpenExecutionId(nextOpenExecutionId);
-    setOpenSeed(null);
-    setSelectedCase(null);
-    setExecutionCases(null);
-    setSeedExecutions([]);
-
-    if (nextOpenExecutionId === null) {
-      return;
-    }
-
-    const controller = new AbortController();
-    executionCasesAbortControllerRef.current = controller;
-
-    const isCurrentRequest = () =>
-      executionCasesRequestIdRef.current === requestId &&
-      openExecutionIdRef.current === executionId &&
-      !controller.signal.aborted;
-
-    try {
-      const cases = await runUiAction(
-        'ケース一覧の読み込み',
-        () =>
-          fetchJson<TreeExecutionCases>(
-            `/api/executions/${encodeURIComponent(executionId)}/cases?sort=${
-              preferences?.executionSortOrder ?? 'seedAsc'
-            }`,
-            { signal: controller.signal },
-          ),
-        { shouldReportError: isCurrentRequest },
-      );
-
-      if (!isCurrentRequest() || !cases || cases.executionStats.execution.id !== executionId) {
-        return;
-      }
-
-      setExecutionCases(cases);
-    } finally {
-      if (executionCasesAbortControllerRef.current === controller) {
-        executionCasesAbortControllerRef.current = null;
-      }
-    }
-  }
-
-  async function openSeedExecutions(seed: number) {
-    const nextOpenSeed = openSeedRef.current === seed ? null : seed;
-    const requestId = invalidateSeedExecutionsRequest();
-    invalidateExecutionCasesRequest();
-
-    openSeedRef.current = nextOpenSeed;
-    openExecutionIdRef.current = null;
-    setOpenSeed(nextOpenSeed);
-    setOpenExecutionId(null);
-    setSelectedCase(null);
-    setSeedExecutions([]);
-    setExecutionCases(null);
-
-    if (nextOpenSeed === null) {
-      return;
-    }
-
-    const controller = new AbortController();
-    seedExecutionsAbortControllerRef.current = controller;
-
-    const isCurrentRequest = () =>
-      seedExecutionsRequestIdRef.current === requestId &&
-      openSeedRef.current === seed &&
-      !controller.signal.aborted;
-
-    try {
-      const executions = await runUiAction(
-        'Seed 実行一覧の読み込み',
-        () =>
-          fetchJson<TreeSeedExecution[]>(
-            `/api/seeds/${seed}/executions?sort=${preferences?.seedSortOrder ?? 'executionAsc'}`,
-            { signal: controller.signal },
-          ),
-        { shouldReportError: isCurrentRequest },
-      );
-
-      if (
-        !isCurrentRequest() ||
-        !executions?.every((execution) => execution.testCase.seed === seed)
-      ) {
-        return;
-      }
-
-      setSeedExecutions(executions);
-    } finally {
-      if (seedExecutionsAbortControllerRef.current === controller) {
-        seedExecutionsAbortControllerRef.current = null;
-      }
-    }
-  }
+  // 結果やソート順が変わったら、開いているノードも読み直す
+  const treeRevision = `${treeData ? JSON.stringify(treeData.executionStatsList) : ''}`;
+  const openExecutions = useExpandedChildren<string, TreeExecutionCases>(
+    (executionId, signal) =>
+      fetchJson(
+        `/api/executions/${encodeURIComponent(executionId)}/cases?sort=${
+          preferences?.executionSortOrder ?? 'seedAsc'
+        }`,
+        { signal },
+      ),
+    reportError,
+    `${treeRevision}:${preferences?.executionSortOrder}`,
+  );
+  const openSeeds = useExpandedChildren<number, TreeSeedExecution[]>(
+    (seed, signal) =>
+      fetchJson(
+        `/api/seeds/${seed}/executions?sort=${preferences?.seedSortOrder ?? 'executionAsc'}`,
+        {
+          signal,
+        },
+      ),
+    reportError,
+    `${treeRevision}:${preferences?.seedSortOrder}`,
+  );
+  // The URL shows one execution: the most recently opened.
+  const lastOpenedExecutionId = [...openExecutions.expanded.keys()].at(-1) ?? null;
 
   function toggleSelectedExecution(executionId: string) {
     setActivePanel('comparison');
@@ -1045,14 +930,14 @@ export function App() {
       treeData.executions.some((execution) => execution.id === executionId);
 
     if (route.kind === 'execution' && executionExists(route.executionId)) {
-      void openExecution(route.executionId);
+      openExecutions.open(route.executionId);
       return;
     }
 
     if (route.kind === 'source' && executionExists(route.executionId)) {
       selectedExecutionIdsRef.current = [route.executionId];
       setSelectedExecutionIds([route.executionId]);
-      void openExecution(route.executionId);
+      openExecutions.open(route.executionId);
       setActivePanel('source');
       return;
     }
@@ -1061,7 +946,7 @@ export function App() {
       if (!executionExists(route.executionId)) {
         return;
       }
-      void openExecution(route.executionId);
+      openExecutions.open(route.executionId);
       setSelectedCase({ executionId: route.executionId, seed: route.seed });
       setSelectedCaseFileKind(route.kind === 'case' ? (route.fileKind ?? 'input') : 'input');
       if (route.kind === 'visualizer') {
@@ -1098,7 +983,7 @@ export function App() {
 
     const route = routeForUiState({
       activePanel,
-      openExecutionId,
+      openExecutionId: lastOpenedExecutionId,
       selectedExecutionIds,
       selectedCase,
       selectedCaseFileKind,
@@ -1110,7 +995,7 @@ export function App() {
     }
   }, [
     activePanel,
-    openExecutionId,
+    lastOpenedExecutionId,
     selectedCase,
     selectedCaseFileKind,
     selectedExecutionIds,
@@ -1179,12 +1064,11 @@ export function App() {
             {mode === 'byExecution' ? (
               <ExecutionTree
                 stats={treeData.executionStatsList}
-                openExecutionId={openExecutionId}
-                cases={executionCases}
+                openExecutions={openExecutions.expanded}
                 selectedExecutionIds={selectedExecutionIds}
                 selectedCase={selectedCase}
                 onToggleExecution={toggleSelectedExecution}
-                onOpenExecution={(executionId) => void openExecution(executionId)}
+                onOpenExecution={openExecutions.toggle}
                 onMissingOutput={showResultsNotFoundError}
                 onSelectCase={(executionId, seed) => {
                   setSelectedCase({ executionId, seed });
@@ -1196,11 +1080,10 @@ export function App() {
             ) : (
               <SeedTree
                 seeds={seeds}
-                openSeed={openSeed}
-                executions={seedExecutions}
+                openSeeds={openSeeds.expanded}
                 selectedExecutionIds={selectedExecutionIds}
                 selectedCase={selectedCase}
-                onOpenSeed={(seed) => void openSeedExecutions(seed)}
+                onOpenSeed={openSeeds.toggle}
                 onToggleExecution={toggleSelectedExecution}
                 onMissingOutput={showResultsNotFoundError}
                 onSelectCase={(executionId, seed) => {

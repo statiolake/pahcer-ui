@@ -6,8 +6,7 @@ import { IconCheck, IconCross, IconHash, IconQuestion } from './icons';
 
 type SeedTreeProps = {
   seeds: TreeSeedStats[];
-  openSeed: number | null;
-  executions: TreeSeedExecution[];
+  openSeeds: ReadonlyMap<number, TreeSeedExecution[] | null>;
   selectedExecutionIds: string[];
   selectedCase: { executionId: string; seed: number } | null;
   onOpenSeed: (seed: number) => void;
@@ -24,7 +23,8 @@ export function SeedTree(props: SeedTreeProps) {
   return (
     <ul className="tree" aria-label="シード">
       {props.seeds.map((seed) => {
-        const isOpen = props.openSeed === seed.seed;
+        const isOpen = props.openSeeds.has(seed.seed);
+        const executions = props.openSeeds.get(seed.seed);
         const seedLabel = `${formatSeed(seed.seed)} - ${seed.count} runs - Avg: ${seed.averageScore.toFixed(2)}`;
 
         return (
@@ -44,9 +44,9 @@ export function SeedTree(props: SeedTreeProps) {
                 {seed.count} runs · Avg: {seed.averageScore.toFixed(2)}
               </span>
             </div>
-            {isOpen && (
+            {executions && (
               <ul className="children" aria-label={`${seedLabel} の実行結果`}>
-                {props.executions.map((execution) => {
+                {executions.map((execution) => {
                   const executionTime = formatExecutionTime(execution.testCase.executionTime);
                   const rowLabel = `${seedExecutionLabel(execution)} - ${executionTime}`;
 

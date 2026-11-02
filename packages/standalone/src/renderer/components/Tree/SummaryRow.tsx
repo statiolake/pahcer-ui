@@ -1,4 +1,4 @@
-import type { TreeExecutionStats } from '@pahcer/core/application/dtos/pahcerTreeData';
+import type { TreeExecutionStats } from '@pahcer/protocol/pahcerTreeData';
 
 import { IconInfo } from './icons';
 

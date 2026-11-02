@@ -19,9 +19,6 @@ type ComparisonPanelProps = {
   onError: (error: unknown) => void;
 };
 
-/** The view as derived by the core; it reports why points could not be evaluated. */
-type ComparisonView = ComparisonViewReadModel & { evaluationErrors: string[] | null };
-
 const ALL_VALID: ComparisonExpressionValidation = { xAxis: true, yAxis: true, filter: true };
 
 export function ComparisonPanel(props: ComparisonPanelProps) {
@@ -31,7 +28,7 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
   );
   const [validation, setValidation] = useState(ALL_VALID);
   // While an expression is being typed and does not parse, the last good view stays.
-  const [view, setView] = useState<ComparisonView | null>(null);
+  const [view, setView] = useState<ComparisonViewReadModel | null>(null);
   const [viewFilter, setViewFilter] = useState('');
   const requestIdRef = useRef(0);
 
@@ -54,7 +51,7 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
     }
     const requestId = ++requestIdRef.current;
     const timeout = window.setTimeout(() => {
-      void fetchJson<ComparisonView>('/api/comparison/view', {
+      void fetchJson<ComparisonViewReadModel>('/api/comparison/view', {
         method: 'POST',
         body: JSON.stringify({ executionIds: executionIdsKey.split(','), options: draftConfig }),
       })

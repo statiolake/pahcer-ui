@@ -262,15 +262,15 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run build",
-    "compile": "npm run check-types && npm run lint && node esbuild.js && node esbuild.webview.js && node esbuild.standalone.js",
-    "build": "npm run check-types && npm run lint && node esbuild.js --production && node esbuild.webview.js --production && node esbuild.standalone.js",
+    "compile": "npm run check-types && npm run lint && node esbuild.js && node esbuild.webview.js && node esbuild.core.js && node esbuild.standalone.js",
+    "build": "npm run check-types && npm run lint && node esbuild.js --production && node esbuild.webview.js --production && node esbuild.core.js && node esbuild.standalone.js",
     "standalone:build": "node esbuild.standalone.js",
     "standalone": "node esbuild.standalone.js && go run ./cmd/pahcer-ui",
     "package": "vsce package --no-dependencies",
     "package:pre-release": "vsce package --no-dependencies --pre-release",
     "publish": "npm run publish:vsce && npm run publish:ovsx",
     "publish:pre-release": "npm run publish:vsce:pre-release && npm run publish:ovsx:pre-release",
-    "test": "node esbuild.tests.js --run && go test ./...",
+    "test": "go test ./...",
     "check-types": "tsc --noEmit",
     "lint": "eslint packages && biome check .",
     "format": "biome check --write . && biome format --write .",
@@ -300,10 +300,8 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "dayjs": "^1.11.19",
     "react": "^19.2.0",
     "react-chartjs-2": "^5.3.0",
-    "react-dom": "^19.2.0",
-    "zod": "^4.1.12"
+    "react-dom": "^19.2.0"
   }
 }

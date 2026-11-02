@@ -1,122 +1,100 @@
-import { ComparisonViewReadModelService } from '@pahcer/core/application/services/comparisonViewReadModelService';
-import { useEffect, useMemo, useState } from 'react';
+import type { ComparisonConfig } from '@pahcer/protocol/comparisonConfig';
+import { useEffect, useRef, useState } from 'react';
 import { postMessage } from '../shared/utils/vscode';
 import { ComparisonChart } from './components/ComparisonChart';
 import { ControlPanel } from './components/ControlPanel';
 import { StatsTable } from './components/StatsTable';
-import type { ComparisonData, ComparisonViewReadModelOptions } from './types';
+import type { ComparisonViewReadModel } from './types';
 
-interface Props {
-  initialData: ComparisonData;
+export interface ComparisonInput {
+  executionIds: string[];
+  config: ComparisonConfig;
 }
 
-export function ComparisonView({ initialData }: Props) {
-  const [data, setData] = useState(initialData);
-  const [featureString, setFeatureString] = useState(initialData.config.featureString);
-  const [xAxis, setXAxis] = useState(initialData.config.xAxis);
-  const [yAxis, setYAxis] = useState(initialData.config.yAxis);
-  const [chartType, setChartType] = useState<'line' | 'scatter'>(initialData.config.chartType);
-  const [filter, setFilter] = useState(initialData.config.filter);
-  const [bestRankingInclude, setBestRankingInclude] = useState(
-    initialData.config.bestRankingInclude ?? '',
-  );
-  const [bestRankingExclude, setBestRankingExclude] = useState(
-    initialData.config.bestRankingExclude ?? '',
-  );
-  const [skipFailed, setSkipFailed] = useState(initialData.config.skipFailed ?? true);
-  const readModelService = useMemo(() => new ComparisonViewReadModelService(), []);
-  const readModelOptions: ComparisonViewReadModelOptions = useMemo(
-    () => ({
-      featureString,
-      xAxis,
-      yAxis,
-      skipFailed,
-      filter,
-      bestRankingInclude,
-      bestRankingExclude,
-    }),
-    [featureString, xAxis, yAxis, skipFailed, filter, bestRankingInclude, bestRankingExclude],
-  );
-  const readModel = useMemo(
-    () => readModelService.build(data, readModelOptions),
-    [data, readModelOptions, readModelService],
-  );
+interface Props {
+  initial: ComparisonInput;
+}
 
-  // Listen for data updates from extension
+const VIEW_UPDATE_DELAY_MS = 120;
+const ALL_VALID = { xAxis: true, yAxis: true, filter: true };
+
+/** The core derives everything; this view shows its answers and asks again on edits. */
+export function ComparisonView({ initial }: Props) {
+  const [executionIds, setExecutionIds] = useState(initial.executionIds);
+  const [config, setConfig] = useState(initial.config);
+  // While an expression does not parse, the last good view stays.
+  const [view, setView] = useState<ComparisonViewReadModel | null>(null);
+  const [validation, setValidation] = useState(ALL_VALID);
+  const requestIdRef = useRef(0);
+
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       const message = event.data;
       if (message.command === 'updateData') {
-        setData(message.data);
-        setFeatureString(message.data.config.featureString);
-        setXAxis(message.data.config.xAxis);
-        setYAxis(message.data.config.yAxis);
-        setChartType(message.data.config.chartType);
-        setSkipFailed(message.data.config.skipFailed ?? true);
-        setFilter(message.data.config.filter);
-        setBestRankingInclude(message.data.config.bestRankingInclude ?? '');
-        setBestRankingExclude(message.data.config.bestRankingExclude ?? '');
+        setExecutionIds(message.data.executionIds);
+        setConfig(message.data.config);
+      } else if (message.command === 'view' && message.requestId === requestIdRef.current) {
+        if (message.view) {
+          setValidation(message.view.validation);
+          const { xAxis, yAxis, filter } = message.view.validation;
+          if (xAxis && yAxis && filter) {
+            setView(message.view);
+          }
+        }
       }
     };
-
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
-  // Auto-save comparison config
   useEffect(() => {
-    postMessage({
-      command: 'saveComparisonConfig',
-      config: {
-        featureString,
-        xAxis,
-        yAxis,
-        chartType,
-        skipFailed,
-        filter,
-        bestRankingInclude,
-        bestRankingExclude,
-      },
-    });
-  }, [
-    featureString,
-    xAxis,
-    yAxis,
-    chartType,
-    skipFailed,
-    filter,
-    bestRankingInclude,
-    bestRankingExclude,
-  ]);
+    const requestId = ++requestIdRef.current;
+    const timeout = window.setTimeout(() => {
+      postMessage({ command: 'requestView', requestId, executionIds, config });
+    }, VIEW_UPDATE_DELAY_MS);
+    return () => window.clearTimeout(timeout);
+  }, [executionIds, config]);
+
+  function update(patch: Partial<ComparisonConfig>) {
+    setConfig((current) => ({ ...current, ...patch }));
+  }
 
   return (
     <div style={{ padding: '20px' }}>
       <ControlPanel
-        featureString={featureString}
-        xAxis={xAxis}
-        yAxis={yAxis}
-        chartType={chartType}
-        skipFailed={skipFailed}
-        filter={filter}
-        validation={readModel.validation}
-        onFeatureStringChange={setFeatureString}
-        onXAxisChange={setXAxis}
-        onYAxisChange={setYAxis}
-        onChartTypeChange={setChartType}
-        onSkipFailedChange={setSkipFailed}
-        onFilterChange={setFilter}
+        featureString={config.featureString}
+        xAxis={config.xAxis}
+        yAxis={config.yAxis}
+        chartType={config.chartType}
+        skipFailed={config.skipFailed}
+        filter={config.filter}
+        validation={validation}
+        onFeatureStringChange={(featureString) => update({ featureString })}
+        onXAxisChange={(xAxis) => update({ xAxis })}
+        onYAxisChange={(yAxis) => update({ yAxis })}
+        onChartTypeChange={(chartType) => update({ chartType })}
+        onSkipFailedChange={(skipFailed) => update({ skipFailed })}
+        onFilterChange={(filter) => update({ filter })}
       />
 
-      <ComparisonChart chart={readModel.chart} chartType={chartType} />
+      {view?.evaluationErrors && view.evaluationErrors.length > 0 && (
+        <div role="alert" style={{ color: 'var(--vscode-errorForeground)', margin: '8px 0' }}>
+          評価できなかった点があります: {view.evaluationErrors.join(' / ')}
+        </div>
+      )}
 
-      <StatsTable
-        stats={readModel.stats}
-        showsFilteredCount={filter.trim() !== ''}
-        bestRankingInclude={bestRankingInclude}
-        bestRankingExclude={bestRankingExclude}
-        onBestRankingIncludeChange={setBestRankingInclude}
-        onBestRankingExcludeChange={setBestRankingExclude}
-      />
+      {view && <ComparisonChart chart={view.chart} chartType={config.chartType} />}
+
+      {view && (
+        <StatsTable
+          stats={view.stats}
+          showsFilteredCount={config.filter.trim() !== ''}
+          bestRankingInclude={config.bestRankingInclude}
+          bestRankingExclude={config.bestRankingExclude}
+          onBestRankingIncludeChange={(bestRankingInclude) => update({ bestRankingInclude })}
+          onBestRankingExcludeChange={(bestRankingExclude) => update({ bestRankingExclude })}
+        />
+      )}
     </div>
   );
 }

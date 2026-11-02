@@ -2,7 +2,7 @@ import type {
   ExecutionSortOrder,
   GroupingMode,
   SeedSortOrder,
-} from '@pahcer/core/application/dtos/pahcerUIState';
+} from '@pahcer/protocol/pahcerUIState';
 import { ConfigurationTarget, workspace } from 'vscode';
 
 const PREFERENCES_SECTION = 'pahcer-ui';

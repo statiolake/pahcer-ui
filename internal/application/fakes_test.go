@@ -145,12 +145,13 @@ func (f *fakeGit) CommitAll(message string) (string, error) {
 	f.messages = append(f.messages, message)
 	return "abcdef123456", f.commitErr
 }
-func (f *fakeGit) SourceFilesAt(string) ([]string, error) { return f.files, nil }
+func (f *fakeGit) FilesAt(string) ([]string, error) { return f.files, nil }
 func (f *fakeGit) FileContentAt(hash, file string) (string, error) {
 	return hash + ":" + file, nil
 }
-func (f *fakeGit) DiffFiles(older, newer string) ([]DiffFile, error) {
-	return []DiffFile{{File: older + ".." + newer}}, nil
+func (f *fakeGit) ChangedTextFiles(string, string) ([]string, error) { return f.files, nil }
+func (f *fakeGit) Patch(older, newer, file string) (string, error) {
+	return older + ".." + newer + ":" + file, nil
 }
 
 type fakeSetting struct{ value *bool }

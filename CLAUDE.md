@@ -30,6 +30,32 @@ pahcer は AtCoder Heuristic Contest (AHC) のローカルテスト並列実行�
 
 ---
 
+## 現在の構成
+
+コアは Go で、VS Code 拡張とスタンドアロン版が同じコードを使います。**新しいロジックは Go 側に書き、両方の UI から呼びます。** 以降の「アーキテクチャ設計」以下の層の考え方は引き続き有効ですが、TypeScript のパスやコード例は移植前のものです。
+
+```
+internal/domain          純粋なビジネスルール
+internal/expr            比較ビューの式
+internal/application     ユースケースとポート
+internal/nativeadapter   OS を使うアダプター。ファイル系は WASM でも同じコードが動く
+                         (js/wasm の os は Node の fs を使う)。コマンド実行だけネイティブ専用
+internal/server          スタンドアロン版のローカル HTTP サーバー (画面を埋め込む)
+internal/resident, internal/macapp, cmd/pahcer-ui   スタンドアロン版の常駐アプリとウィンドウ
+cmd/corewasm             VS Code 拡張向けの WASM エントリ
+cmd/coredump             実データでの比較用
+packages/vscode-extension   VS Code 拡張。コアは src/core/pahcerCore.ts 経由で呼ぶ
+packages/standalone/src/renderer   スタンドアロン版の画面
+packages/protocol        両 UI が使う JSON の型
+```
+
+- テスト: `npm test` (`go test ./...`)。WASM とネイティブの一致は `scripts/compareWasm.ts` で確認できます。
+- renderer を変更したら `npm run standalone:build` で `internal/server/assets/app.js` を更新してコミットします。
+- 拡張のビルドには Go が必要です (`esbuild.core.js`)。
+- 浮動小数: 積のあとに加算する箇所は `float64()` で丸めます。arm64 の FMA 融合で WASM と結果が変わるためです。
+
+---
+
 ## アーキテクチャ設計
 
 このプロジェクトは **レイヤードアーキテクチャ** と **ドメイン駆動設計（DDD）** の原則に基づいて設計されています。

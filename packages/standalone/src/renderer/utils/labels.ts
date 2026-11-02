@@ -1,4 +1,4 @@
-import type { PahcerStatusView } from '@pahcer/core/application/dtos/pahcerUIState';
+import type { PahcerStatusView } from '@pahcer/protocol/pahcerUIState';
 
 import type { CaseFileKind, Panel, SourcePreparation } from '../types';
 

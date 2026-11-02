@@ -6,4 +6,4 @@ export type {
   ComparisonViewOptions,
   ComparisonViewReadModel,
   ComparisonViewReadModelOptions,
-} from '@pahcer/core/application/dtos/comparisonData';
+} from '@pahcer/protocol/comparisonData';

@@ -32,51 +32,6 @@ export default [
     },
   },
   {
-    files: ['packages/core/src/domain/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: [
-                '../application/**',
-                '../../application/**',
-                '@pahcer/core/application/**',
-                '@pahcer/node-adapters/**',
-                '@pahcer/vscode-extension/**',
-              ],
-              message:
-                'Domain layer must not depend on application, infrastructure, or presentation.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: ['packages/core/src/application/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: 'vscode',
-              message: 'Node adapters must not depend on VS Code APIs.',
-            },
-          ],
-          patterns: [
-            {
-              group: ['@pahcer/node-adapters/**', '@pahcer/vscode-extension/**'],
-              message: 'Application layer must not depend on adapters or presentation.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
     files: ['packages/vscode-extension/src/presentation/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
@@ -84,20 +39,8 @@ export default [
         {
           patterns: [
             {
-              group: [
-                '../domain/**',
-                '../../domain/**',
-                '../../../domain/**',
-                '../../../../domain/**',
-                '../infrastructure/**',
-                '../../infrastructure/**',
-                '../../../infrastructure/**',
-                '../../../../infrastructure/**',
-                '@pahcer/core/domain/**',
-                '@pahcer/node-adapters/**',
-              ],
-              message:
-                'Presentation layer must depend on application APIs, not domain or infrastructure.',
+              group: ['**/infrastructure/**'],
+              message: 'Presentation must use the core, not infrastructure.',
             },
           ],
         },
@@ -105,21 +48,15 @@ export default [
     },
   },
   {
-    files: ['packages/node-adapters/src/infrastructure/**/*.ts'],
+    files: ['packages/vscode-extension/src/infrastructure/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
             {
-              group: [
-                '../presentation/**',
-                '../../presentation/**',
-                '../../../presentation/**',
-                '../../../../presentation/**',
-                '@pahcer/vscode-extension/**',
-              ],
-              message: 'Infrastructure layer must not depend on presentation.',
+              group: ['**/presentation/**'],
+              message: 'Infrastructure must not depend on presentation.',
             },
           ],
         },
@@ -134,9 +71,8 @@ export default [
         {
           patterns: [
             {
-              group: ['@pahcer/core/domain/**', '@pahcer/node-adapters/**'],
-              message:
-                'Standalone renderer must depend on application DTOs, not domain or adapters.',
+              group: ['@pahcer/vscode-extension/**'],
+              message: 'The standalone renderer talks to the core through its API only.',
             },
           ],
         },

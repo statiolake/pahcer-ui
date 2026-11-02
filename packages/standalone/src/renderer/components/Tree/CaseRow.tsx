@@ -1,4 +1,4 @@
-import type { TreeTestCase } from '@pahcer/core/application/dtos/pahcerTreeData';
+import type { TreeTestCase } from '@pahcer/protocol/pahcerTreeData';
 
 import { formatExecutionTime, formatNumber, formatSeed } from '../../utils/format';
 import { IconCheck, IconCross, IconQuestion } from './icons';

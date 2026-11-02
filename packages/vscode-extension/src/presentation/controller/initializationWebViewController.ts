@@ -1,17 +1,6 @@
-import {
-  DownloadTesterError,
-  type InitializeUseCase,
-} from '@pahcer/core/application/initializeUseCase';
 import * as vscode from 'vscode';
+import type { InitializeOptions, PahcerCore } from '../../core/pahcerCore';
 import type { VSCodeUIContext } from '../vscodeUIContext';
-
-interface InitOptions {
-  problemName: string;
-  objective: 'max' | 'min';
-  language: 'rust' | 'cpp' | 'python' | 'go';
-  isInteractive: boolean;
-  testerUrl: string;
-}
 
 /**
  * pahcer init を実行するための初期化WebView
@@ -20,7 +9,7 @@ export class InitializationWebViewController implements vscode.WebviewViewProvid
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly vscodeUIContext: VSCodeUIContext,
-    private readonly initializeUseCase: InitializeUseCase,
+    private readonly core: PahcerCore,
   ) {}
 
   async resolveWebviewView(
@@ -44,46 +33,13 @@ export class InitializationWebViewController implements vscode.WebviewViewProvid
     });
   }
 
-  private async handleInitialize(options: InitOptions): Promise<void> {
+  private async handleInitialize(options: InitializeOptions): Promise<void> {
     try {
       if (options.testerUrl) {
         vscode.window.showInformationMessage('ローカルテスターをダウンロード中...');
       }
 
-      await this.initializeUseCase.handle({
-        problemName: options.problemName,
-        objective: options.objective,
-        language: options.language,
-        isInteractive: options.isInteractive,
-        testerUrl: options.testerUrl,
-        confirmToUseDetected: async (userSelectedInteractive, testerSeemsInteractive) => {
-          const detectedType = testerSeemsInteractive
-            ? 'インタラクティブ問題'
-            : '非インタラクティブ問題';
-          const userSelectedType = userSelectedInteractive
-            ? 'インタラクティブ'
-            : '非インタラクティブ';
-
-          const answer = await vscode.window.showWarningMessage(
-            '検出されたインタラクティブ設定に変更しますか？',
-            {
-              modal: true,
-              detail:
-                `ダウンロードされたローカルテスターの構成から、指定と異なる問題タイプが検出されました。\n\n` +
-                `指定された問題タイプ: ${userSelectedType}\n` +
-                `検出された問題タイプ: ${detectedType}\n\n` +
-                `検出された問題タイプで続けますか？`,
-            },
-            {
-              title: testerSeemsInteractive ? 'インタラクティブに変更' : '非インタラクティブに変更',
-            },
-            { title: 'このまま続行', isCloseAffordance: true },
-          );
-
-          // 「〜に変更」の選択肢を選んだ場合は true を返す
-          return answer !== undefined && answer.title !== 'このまま続行';
-        },
-      });
+      await this.core.initialize(options);
 
       await this.vscodeUIContext.setShowInitialization(false);
 
@@ -93,14 +49,8 @@ export class InitializationWebViewController implements vscode.WebviewViewProvid
 
       await vscode.commands.executeCommand('pahcer-ui.refresh');
     } catch (error) {
-      if (error instanceof DownloadTesterError) {
-        vscode.window.showErrorMessage(
-          `ローカルテスターのダウンロードに失敗しました: ${error.message}`,
-        );
-      } else {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        vscode.window.showErrorMessage(`初期化に失敗しました: ${errorMessage}`);
-      }
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      vscode.window.showErrorMessage(`初期化に失敗しました: ${errorMessage}`);
     }
   }
 
@@ -109,7 +59,7 @@ export class InitializationWebViewController implements vscode.WebviewViewProvid
       vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'initialization.js'),
     );
 
-    const defaultProjectName = await this.initializeUseCase.getDefaultProjectName();
+    const defaultProjectName = await this.core.defaultProjectName();
 
     return `<!DOCTYPE html>
 <html lang="ja">

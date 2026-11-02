@@ -1,6 +1,6 @@
-import type { ComparisonData } from '@pahcer/core/application/dtos/comparisonData';
-import type { LoadComparisonDataUseCase } from '@pahcer/core/application/loadComparisonDataUseCase';
+import type { ComparisonConfig } from '@pahcer/protocol/comparisonConfig';
 import * as vscode from 'vscode';
+import type { PahcerCore } from '../../core/pahcerCore';
 
 function getNonce() {
   let text = '';
@@ -20,7 +20,7 @@ export class ComparisonViewController {
 
   constructor(
     private context: vscode.ExtensionContext,
-    private loadComparisonDataUseCase: LoadComparisonDataUseCase,
+    private core: PahcerCore,
   ) {}
 
   /**
@@ -28,13 +28,11 @@ export class ComparisonViewController {
    */
   async showComparison(executionIds: string[]): Promise<void> {
     try {
-      const comparisonData = await this.loadComparisonDataUseCase.load(executionIds);
-      if (!comparisonData) {
-        if (this.panel) {
-          this.panel.dispose();
-        }
+      if (executionIds.length === 0) {
+        this.panel?.dispose();
         return;
       }
+      const comparisonData = { executionIds, config: await this.core.comparisonConfig() };
 
       // Create or update panel
       if (this.panel) {
@@ -73,8 +71,8 @@ export class ComparisonViewController {
             if (message.command === 'showVisualizer') {
               const { resultId, seed } = message;
               await vscode.commands.executeCommand('pahcer-ui.showVisualizer', seed, resultId);
-            } else if (message.command === 'saveComparisonConfig') {
-              await this.loadComparisonDataUseCase.saveConfig(message.config);
+            } else if (message.command === 'requestView') {
+              await this.answerViewRequest(message);
             }
           },
           undefined,
@@ -91,10 +89,36 @@ export class ComparisonViewController {
     }
   }
 
+  /** Derives the view in the core, saves the settings that produced it, and replies. */
+  private async answerViewRequest(message: {
+    requestId: number;
+    executionIds: string[];
+    config: ComparisonConfig;
+  }): Promise<void> {
+    try {
+      const view = await this.core.comparisonView(message.executionIds, message.config);
+      this.panel?.webview.postMessage({
+        command: 'view',
+        requestId: message.requestId,
+        view,
+      });
+      if (view?.validation.xAxis && view.validation.yAxis && view.validation.filter) {
+        await this.core.comparisonSaveConfig(message.config);
+      }
+    } catch (error) {
+      vscode.window.showErrorMessage(
+        `比較データの準備に失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   /**
    * WebViewのHTMLを生成
    */
-  private getWebviewContent(comparisonData: ComparisonData, webview: vscode.Webview): string {
+  private getWebviewContent(
+    comparisonData: { executionIds: string[]; config: ComparisonConfig },
+    webview: vscode.Webview,
+  ): string {
     // Get script URI
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'comparison.js'),

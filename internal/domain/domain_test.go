@@ -143,6 +143,13 @@ func TestParseStderrVariables(t *testing.T) {
 	}
 }
 
+func TestSourceFiles(t *testing.T) {
+	got := SourceFiles([]string{"src/main.rs", "tools/x.rs", ".git/a", "sub/.hidden.rs", "a.TXT", "b.json", "c.html"})
+	if !slices.Equal(got, []string{"src/main.rs"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestFirstLine(t *testing.T) {
 	if got := FirstLine(" 1 2 \nrest"); got != "1 2" {
 		t.Errorf("got %q", got)

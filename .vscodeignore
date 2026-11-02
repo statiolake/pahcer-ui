@@ -22,18 +22,18 @@
 # === Built extension bundles ===
 # Exactly the files the extension loads at runtime:
 #   - dist/extension.js               main entry point (package.json "main")
+#   - dist/core.wasm, dist/wasm_exec.js  the Go core and its loader
 #   - dist/{comparison,runOptions,initialization}.js  webview bundles, loaded
 #     via vscode.Uri.joinPath(extensionUri, 'dist', '<name>.js')
 # Everything else under dist/ is deliberately left out:
-#   - dist/pahcer-ui.js  standalone CLI (npm "bin", unused by the extension)
-#   - dist/standalone/** standalone Electron app (main process + renderer)
-#   - dist/test/**       compiled test bundles
 # All dependencies (react, react-dom, react-chartjs-2, chart.js, dayjs, zod)
 # are inlined by esbuild, so `vsce package --no-dependencies` is correct.
 !dist/extension.js
 !dist/comparison.js
 !dist/runOptions.js
 !dist/initialization.js
+!dist/core.wasm
+!dist/wasm_exec.js
 
 # === Never ship source maps ===
 **/*.map

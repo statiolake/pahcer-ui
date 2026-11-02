@@ -145,10 +145,11 @@ func (s Source) Prepare(executionID string) (SourcePreparation, error) {
 	if execution.CommitHash == "" {
 		return SourcePreparation{Status: SourceMissingCommitHash}, nil
 	}
-	files, err := s.Git.SourceFilesAt(execution.CommitHash)
+	all, err := s.Git.FilesAt(execution.CommitHash)
 	if err != nil {
 		return SourcePreparation{}, err
 	}
+	files := domain.SourceFiles(all)
 	if len(files) == 0 {
 		return SourcePreparation{Status: SourceNoFiles}, nil
 	}
@@ -230,15 +231,35 @@ func (d Diff) Resolve(executionIDs []string) (ResolvedDiff, error) {
 	}, nil
 }
 
+// MaxDiffFiles limits how many files a diff view renders at once.
+const MaxDiffFiles = 3
+
+// ChangedSourceFiles lists the source files that differ in a shown diff.
+func (d Diff) ChangedSourceFiles(resolved ResolvedDiff) ([]string, error) {
+	changed, err := d.Git.ChangedTextFiles(resolved.Older.CommitHash, resolved.Newer.CommitHash)
+	if err != nil {
+		return nil, err
+	}
+	return domain.SourceFiles(changed), nil
+}
+
 // Load returns the patches between two executions.
 func (d Diff) Load(executionIDs []string) (DiffResult, error) {
 	resolved, err := d.Resolve(executionIDs)
 	if err != nil || resolved.Status != DiffShown {
 		return DiffResult{ResolvedDiff: resolved}, err
 	}
-	files, err := d.Git.DiffFiles(resolved.Older.CommitHash, resolved.Newer.CommitHash)
+	changed, err := d.ChangedSourceFiles(resolved)
 	if err != nil {
 		return DiffResult{}, err
+	}
+	files := []DiffFile{}
+	for _, file := range changed[:min(len(changed), MaxDiffFiles)] {
+		patch, err := d.Git.Patch(resolved.Older.CommitHash, resolved.Newer.CommitHash, file)
+		if err != nil {
+			return DiffResult{}, err
+		}
+		files = append(files, DiffFile{File: file, Patch: patch})
 	}
 	return DiffResult{ResolvedDiff: resolved, Files: files}, nil
 }
@@ -247,10 +268,12 @@ func (d Diff) Load(executionIDs []string) (DiffResult, error) {
 type VisualizerCase struct {
 	Input  string `json:"input"`
 	Output string `json:"output"`
+	// ExecutionTitle is "" when the execution no longer exists.
+	ExecutionTitle string `json:"executionTitle"`
 }
 
 // LoadVisualizerCase reads a case's input and archived output.
-func LoadVisualizerCase(files CaseFiles, seed int, executionID string) (VisualizerCase, error) {
+func LoadVisualizerCase(files CaseFiles, executions ExecutionRepository, seed int, executionID string) (VisualizerCase, error) {
 	input, err := files.ReadInput(seed)
 	if err != nil {
 		return VisualizerCase{}, err
@@ -259,5 +282,13 @@ func LoadVisualizerCase(files CaseFiles, seed int, executionID string) (Visualiz
 	if err != nil {
 		return VisualizerCase{}, err
 	}
-	return VisualizerCase{Input: input, Output: output}, nil
+	execution, err := executions.FindByID(executionID)
+	if err != nil {
+		return VisualizerCase{}, err
+	}
+	title := ""
+	if execution != nil {
+		title = execution.LongTitle()
+	}
+	return VisualizerCase{Input: input, Output: output, ExecutionTitle: title}, nil
 }

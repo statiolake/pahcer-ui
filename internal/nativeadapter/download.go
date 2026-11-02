@@ -111,11 +111,12 @@ var (
 // Visualizer caches a visualizer's page and dependencies under .pahcer-ui.
 type Visualizer struct{ Root string }
 
-func (v Visualizer) dir() string { return filepath.Join(v.Root, ".pahcer-ui", "visualizer") }
+// Dir is where the cache lives.
+func (v Visualizer) Dir() string { return filepath.Join(v.Root, ".pahcer-ui", "visualizer") }
 
 // CachedHTML returns the cached page's name, or "" if there is none.
 func (v Visualizer) CachedHTML() (string, error) {
-	entries, err := os.ReadDir(v.dir())
+	entries, err := os.ReadDir(v.Dir())
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -140,7 +141,7 @@ func (v Visualizer) Download(target string) (string, error) {
 		return "", fmt.Errorf("ビジュアライザの URL が不正です: %s", target)
 	}
 	parsed.RawQuery, parsed.Fragment = "", ""
-	if err := os.MkdirAll(v.dir(), 0o755); err != nil {
+	if err := os.MkdirAll(v.Dir(), 0o755); err != nil {
 		return "", err
 	}
 	if err := v.fetchResource(parsed, 0); err != nil {
@@ -153,7 +154,7 @@ func (v Visualizer) Download(target string) (string, error) {
 // cached in a state that a failed download left incomplete.
 func (v Visualizer) fetchResource(resource *url.URL, depth int) error {
 	name := path.Base(resource.Path)
-	file := filepath.Join(v.dir(), name)
+	file := filepath.Join(v.Dir(), name)
 	if _, err := os.Stat(file); depth > visualizerMaxDepth || err == nil {
 		return nil
 	}
@@ -233,5 +234,5 @@ func (v Visualizer) ReadResource(name string) ([]byte, error) {
 	if name != filepath.Base(name) || name == "." || name == ".." {
 		return nil, fmt.Errorf("invalid resource name: %q: %w", name, fs.ErrNotExist)
 	}
-	return os.ReadFile(filepath.Join(v.dir(), name))
+	return os.ReadFile(filepath.Join(v.Dir(), name))
 }

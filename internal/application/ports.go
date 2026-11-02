@@ -85,9 +85,12 @@ type Git interface {
 	IsRepository() (bool, error)
 	// CommitAll stages everything, commits, and returns the commit hash.
 	CommitAll(message string) (string, error)
-	SourceFilesAt(commitHash string) ([]string, error)
+	// FilesAt lists every file of a commit.
+	FilesAt(commitHash string) ([]string, error)
 	FileContentAt(commitHash, file string) (string, error)
-	DiffFiles(olderHash, newerHash string) ([]DiffFile, error)
+	// ChangedTextFiles lists the non-binary files changed between two commits.
+	ChangedTextFiles(olderHash, newerHash string) ([]string, error)
+	Patch(olderHash, newerHash, file string) (string, error)
 }
 
 type GitIgnore interface {

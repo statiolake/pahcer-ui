@@ -92,8 +92,11 @@ pahcer-ui --no-window      # ウィンドウを開かず、ブラウザ用の UR
 # 依存関係のインストール
 npm install
 
-# ビルド
+# ビルド (Go が必要)
 npm run compile
+
+# テスト
+npm test
 
 # 拡張機能のデバッグ実行
 F5 キーを押す

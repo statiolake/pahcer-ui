@@ -1,12 +1,12 @@
-import type { UpdateExecutionCommentUseCase } from '@pahcer/core/application/updateExecutionCommentUseCase';
 import * as vscode from 'vscode';
+import type { PahcerCore } from '../../../core/pahcerCore';
 import type { PahcerTreeItem, PahcerTreeViewController } from '../pahcerTreeViewController';
 
 /**
  * コメント追加コマンドハンドラ
  */
 export function addCommentCommand(
-  updateExecutionCommentUseCase: UpdateExecutionCommentUseCase,
+  core: PahcerCore,
   treeViewController: PahcerTreeViewController,
 ): (item: PahcerTreeItem) => Promise<void> {
   return async (item: PahcerTreeItem) => {
@@ -26,7 +26,7 @@ export function addCommentCommand(
 
     // Update comment in pahcer's JSON file
     try {
-      const updated = await updateExecutionCommentUseCase.update(item.executionId, comment);
+      const updated = await core.updateComment(item.executionId, comment);
       if (!updated) {
         vscode.window.showErrorMessage('実行結果が見つかりませんでした');
         return;

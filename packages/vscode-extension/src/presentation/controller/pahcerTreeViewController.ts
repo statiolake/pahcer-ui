@@ -1,8 +1,5 @@
-import type { CheckPahcerStatusUseCase } from '@pahcer/core/application/checkPahcerStatusUseCase';
-import type { PahcerTreeData } from '@pahcer/core/application/dtos/pahcerTreeData';
-import { ResourceNotFoundError } from '@pahcer/core/application/exceptions';
-import type { LoadPahcerTreeDataUseCase } from '@pahcer/core/application/loadPahcerTreeDataUseCase';
 import * as vscode from 'vscode';
+import type { PahcerCore } from '../../core/pahcerCore';
 import type { AppUIConfig } from '../appUIConfig';
 import type { TreeItemBuilder } from '../view/treeView/treeItemBuilder';
 
@@ -35,13 +32,9 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
 
   private checkedResults = new Set<string>();
 
-  // Cache for reuse across method calls
-  private cachedTreeData?: PahcerTreeData;
-
   constructor(
     private readonly appConfig: AppUIConfig,
-    private readonly checkPahcerStatusUseCase: CheckPahcerStatusUseCase,
-    private readonly loadTreeDataUseCase: LoadPahcerTreeDataUseCase,
+    private readonly core: PahcerCore,
     private readonly treeItemBuilder: TreeItemBuilder,
   ) {}
 
@@ -49,8 +42,6 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
    * TreeViewをリフレッシュ
    */
   refresh(): void {
-    // Clear cache on refresh
-    this.cachedTreeData = undefined;
     this._onDidChangeTreeData.fire(undefined);
   }
 
@@ -83,18 +74,26 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
    * 子要素を取得
    */
   async getChildren(element?: PahcerTreeItem): Promise<PahcerTreeItem[]> {
-    // Check pahcer status
-    if (!(await this.checkPahcerStatusUseCase.isReady())) {
-      return [];
-    }
-
-    const groupingMode = await this.appConfig.groupingMode();
-
-    switch (groupingMode) {
-      case 'byExecution':
-        return this.getChildrenByExecution(element);
-      case 'bySeed':
-        return this.getChildrenBySeed(element);
+    // Failures are shown in the tree, where the user is looking.
+    try {
+      if ((await this.core.status()) !== 'ready') {
+        return [];
+      }
+      switch (await this.appConfig.groupingMode()) {
+        case 'byExecution':
+          return await this.getChildrenByExecution(element);
+        case 'bySeed':
+          return await this.getChildrenBySeed(element);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return [
+        new PahcerTreeItem(
+          `データの読み込みに失敗しました: ${message}`,
+          vscode.TreeItemCollapsibleState.None,
+          'info',
+        ),
+      ];
     }
   }
 
@@ -132,54 +131,42 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
    * 実行結果一覧を取得
    */
   private async getExecutions(): Promise<PahcerTreeItem[]> {
-    try {
-      const treeData = await this.loadTreeDataUseCase.load();
-      // キャッシュに保存（他のメソッドから再利用）
-      this.cachedTreeData = treeData;
+    const treeData = await this.core.tree();
 
-      if (treeData.executions.length === 0) {
-        const item = new PahcerTreeItem(
-          'No results found',
-          vscode.TreeItemCollapsibleState.None,
-          'info',
-        );
-        return [item];
-      }
-
-      const items: PahcerTreeItem[] = [];
-
-      for (const executionStats of treeData.executionStatsList) {
-        // Build tree item
-        const builtItem = this.treeItemBuilder.buildExecutionItem(
-          executionStats,
-          true, // Always show checkbox
-          this.checkedResults.has(executionStats.execution.id),
-        );
-
-        const item = new PahcerTreeItem(
-          builtItem.label as string,
-          builtItem.collapsibleState ?? vscode.TreeItemCollapsibleState.None,
-          'execution',
-          builtItem.description as string,
-        );
-        item.executionId = executionStats.execution.id;
-        item.checkboxState = builtItem.checkboxState;
-        item.iconPath = builtItem.iconPath;
-
-        items.push(item);
-      }
-
-      return items;
-    } catch (error) {
-      if (error instanceof ResourceNotFoundError && error.resourceType === 'pahcer 設定') {
-        // 未初期化状態なだけであれば、Welcome View を表示するために空配列を返す
-        return [];
-      }
-
-      const message = `データの読み込みに失敗しました: ${error}`;
-      const item = new PahcerTreeItem(message, vscode.TreeItemCollapsibleState.None, 'info');
+    if (treeData.executions.length === 0) {
+      const item = new PahcerTreeItem(
+        'No results found',
+        vscode.TreeItemCollapsibleState.None,
+        'info',
+      );
       return [item];
     }
+
+    const items: PahcerTreeItem[] = [];
+
+    for (const executionStats of treeData.executionStatsList) {
+      // Build tree item
+      const builtItem = this.treeItemBuilder.buildExecutionItem(
+        executionStats,
+        true, // Always show checkbox
+        this.checkedResults.has(executionStats.execution.id),
+      );
+
+      const item = new PahcerTreeItem(
+        builtItem.label as string,
+        builtItem.collapsibleState ?? vscode.TreeItemCollapsibleState.None,
+        'execution',
+        builtItem.description as string,
+      );
+      item.executionId = executionStats.execution.id;
+      item.comment = executionStats.execution.comment;
+      item.checkboxState = builtItem.checkboxState;
+      item.iconPath = builtItem.iconPath;
+
+      items.push(item);
+    }
+
+    return items;
   }
 
   /**
@@ -188,33 +175,16 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
   private async getCasesForExecution(executionId: string): Promise<PahcerTreeItem[]> {
     const items: PahcerTreeItem[] = [];
 
-    // PahcerTreeData をユースケースから取得（キャッシュ）
-    let treeData = this.cachedTreeData;
-    if (!treeData) {
-      try {
-        treeData = await this.loadTreeDataUseCase.load();
-        this.cachedTreeData = treeData;
-      } catch (error) {
-        const message =
-          error instanceof Error && error.message.includes('pahcer設定')
-            ? 'pahcer設定が見つかりません'
-            : 'データの読み込みに失敗しました';
-        const item = new PahcerTreeItem(message, vscode.TreeItemCollapsibleState.None, 'info');
-        return [item];
-      }
-    }
-
     const sortOrder = await this.appConfig.executionSortOrder();
-    const executionCases = await this.loadTreeDataUseCase
-      .loadCasesForExecution(treeData, executionId, sortOrder)
-      .catch(() => undefined);
+    const executionCases = await this.core.treeCases(executionId, sortOrder);
     if (!executionCases) {
-      const item = new PahcerTreeItem(
-        'データの読み込みに失敗しました',
-        vscode.TreeItemCollapsibleState.None,
-        'info',
-      );
-      return [item];
+      return [
+        new PahcerTreeItem(
+          '実行結果が見つかりません',
+          vscode.TreeItemCollapsibleState.None,
+          'info',
+        ),
+      ];
     }
 
     // Summary
@@ -256,109 +226,64 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
    * Seed一覧を取得
    */
   private async getSeeds(): Promise<PahcerTreeItem[]> {
-    try {
-      // PahcerTreeData をユースケースから取得（キャッシュ）
-      let treeData = this.cachedTreeData;
-      if (!treeData) {
-        treeData = await this.loadTreeDataUseCase.load();
-        this.cachedTreeData = treeData;
-      }
-
-      if (treeData.testCases.length === 0) {
-        const item = new PahcerTreeItem(
-          'No results found',
-          vscode.TreeItemCollapsibleState.None,
-          'info',
-        );
-        return [item];
-      }
-
-      const items: PahcerTreeItem[] = [];
-
-      for (const stats of this.loadTreeDataUseCase.loadSeeds(treeData)) {
-        const builtItem = this.treeItemBuilder.buildSeedItem(stats);
-        const item = new PahcerTreeItem(
-          builtItem.label as string,
-          builtItem.collapsibleState ?? vscode.TreeItemCollapsibleState.None,
-          'seed',
-          builtItem.description as string,
-        );
-        item.seed = stats.seed;
-        item.iconPath = builtItem.iconPath;
-
-        items.push(item);
-      }
-
-      return items;
-    } catch (error) {
-      const message =
-        error instanceof Error && error.message.includes('pahcer設定')
-          ? 'pahcer設定が見つかりません'
-          : 'データの読み込みに失敗しました';
-      const item = new PahcerTreeItem(message, vscode.TreeItemCollapsibleState.None, 'info');
-      return [item];
+    const seeds = await this.core.treeSeeds();
+    if (seeds.length === 0) {
+      return [new PahcerTreeItem('No results found', vscode.TreeItemCollapsibleState.None, 'info')];
     }
+
+    return seeds.map((stats) => {
+      const builtItem = this.treeItemBuilder.buildSeedItem(stats);
+      const item = new PahcerTreeItem(
+        builtItem.label as string,
+        builtItem.collapsibleState ?? vscode.TreeItemCollapsibleState.None,
+        'seed',
+        builtItem.description as string,
+      );
+      item.seed = stats.seed;
+      item.iconPath = builtItem.iconPath;
+      return item;
+    });
   }
 
   /**
    * Seedの実行結果一覧を取得
    */
   private async getExecutionsForSeed(seed: number): Promise<PahcerTreeItem[]> {
-    try {
-      // PahcerTreeData をユースケースから取得（キャッシュ）
-      let treeData = this.cachedTreeData;
-      if (!treeData) {
-        treeData = await this.loadTreeDataUseCase.load();
-        this.cachedTreeData = treeData;
-      }
+    const sortOrder = await this.appConfig.seedSortOrder();
+    const seedExecutions = await this.core.treeSeedExecutions(seed, sortOrder);
 
-      const sortOrder = await this.appConfig.seedSortOrder();
-      const seedExecutions = await this.loadTreeDataUseCase.loadExecutionsForSeed(
-        treeData,
+    const items: PahcerTreeItem[] = [];
+
+    for (const executionData of seedExecutions) {
+      const time = executionData.execution.shortTitle;
+
+      const builtItem = this.treeItemBuilder.buildSeedExecutionItem(
+        time,
+        executionData.testCase,
+        executionData.relativeScore,
         seed,
-        sortOrder,
+        executionData.execution.id,
+        executionData.isLatest,
+        true, // Show checkbox
+        this.checkedResults.has(executionData.execution.id),
       );
 
-      const items: PahcerTreeItem[] = [];
+      const item = new PahcerTreeItem(
+        builtItem.label as string,
+        builtItem.collapsibleState ?? vscode.TreeItemCollapsibleState.None,
+        'execution',
+        builtItem.description as string,
+      );
+      item.seed = seed;
+      item.executionId = executionData.execution.id;
+      item.command = builtItem.command;
+      item.checkboxState = builtItem.checkboxState;
+      item.iconPath = builtItem.iconPath;
+      item.tooltip = builtItem.tooltip;
 
-      for (const executionData of seedExecutions) {
-        const time = executionData.execution.shortTitle;
-
-        const builtItem = this.treeItemBuilder.buildSeedExecutionItem(
-          time,
-          executionData.testCase,
-          executionData.relativeScore,
-          seed,
-          executionData.execution.id,
-          executionData.isLatest,
-          true, // Show checkbox
-          this.checkedResults.has(executionData.execution.id),
-        );
-
-        const item = new PahcerTreeItem(
-          builtItem.label as string,
-          builtItem.collapsibleState ?? vscode.TreeItemCollapsibleState.None,
-          'execution',
-          builtItem.description as string,
-        );
-        item.seed = seed;
-        item.executionId = executionData.execution.id;
-        item.command = builtItem.command;
-        item.checkboxState = builtItem.checkboxState;
-        item.iconPath = builtItem.iconPath;
-        item.tooltip = builtItem.tooltip;
-
-        items.push(item);
-      }
-
-      return items;
-    } catch (error) {
-      const message =
-        error instanceof Error && error.message.includes('pahcer設定')
-          ? 'pahcer設定が見つかりません'
-          : 'データの読み込みに失敗しました';
-      const item = new PahcerTreeItem(message, vscode.TreeItemCollapsibleState.None, 'info');
-      return [item];
+      items.push(item);
     }
+
+    return items;
   }
 }

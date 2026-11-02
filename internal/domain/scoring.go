@@ -216,6 +216,20 @@ func ParseStderrVariables(stderr string) map[string]float64 {
 	return variables
 }
 
+// SourceFiles keeps what counts as source code: not tools/, not dot-paths, not
+// data files.
+func SourceFiles(files []string) []string {
+	kept := []string{}
+	for _, file := range files {
+		lower := strings.ToLower(file)
+		dotted := slices.ContainsFunc(strings.Split(file, "/"), func(part string) bool { return strings.HasPrefix(part, ".") })
+		if !strings.HasPrefix(file, "tools/") && !dotted && !strings.HasSuffix(lower, ".txt") && !strings.HasSuffix(lower, ".json") && !strings.HasSuffix(lower, ".html") {
+			kept = append(kept, file)
+		}
+	}
+	return kept
+}
+
 // FirstLine returns the trimmed first line of a text.
 func FirstLine(text string) string {
 	line, _, _ := strings.Cut(text, "\n")

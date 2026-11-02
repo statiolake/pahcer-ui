@@ -2,7 +2,7 @@ import type {
   TreeExecutionStats,
   TreeSeedStats,
   TreeTestCase,
-} from '@pahcer/core/application/dtos/pahcerTreeData';
+} from '@pahcer/protocol/pahcerTreeData';
 import * as vscode from 'vscode';
 
 /**

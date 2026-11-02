@@ -2,7 +2,7 @@ import type {
   ExecutionSortOrder,
   GroupingMode,
   SeedSortOrder,
-} from '@pahcer/core/application/dtos/pahcerUIState';
+} from '@pahcer/protocol/pahcerUIState';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import type { WebPreferences } from '../../types';

@@ -449,7 +449,7 @@ func (h *handler) visualizerData(r *http.Request) (any, error) {
 	if err != nil || seed < 0 || executionID == "" {
 		return nil, badRequest("seed と executionId が必要です")
 	}
-	data, err := application.LoadVisualizerCase(h.files, seed, executionID)
+	data, err := application.LoadVisualizerCase(h.files, h.executions, seed, executionID)
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +475,7 @@ func (h *handler) visualizerFrame(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, errors.New("ビジュアライザ HTML がありません"))
 		return
 	}
-	data, err := application.LoadVisualizerCase(h.files, seed, query.Get("executionId"))
+	data, err := application.LoadVisualizerCase(h.files, h.executions, seed, query.Get("executionId"))
 	if err != nil {
 		fail(http.StatusInternalServerError, err)
 		return

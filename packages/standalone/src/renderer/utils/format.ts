@@ -1,7 +1,4 @@
-import type {
-  TreeExecutionStats,
-  TreeSeedExecution,
-} from '@pahcer/core/application/dtos/pahcerTreeData';
+import type { TreeExecutionStats, TreeSeedExecution } from '@pahcer/protocol/pahcerTreeData';
 
 export function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);

@@ -1,4 +1,4 @@
-import type { GroupingMode, PahcerStatusView } from '@pahcer/core/application/dtos/pahcerUIState';
+import type { GroupingMode, PahcerStatusView } from '@pahcer/protocol/pahcerUIState';
 import * as vscode from 'vscode';
 
 /**

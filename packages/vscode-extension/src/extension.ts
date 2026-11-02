@@ -1,32 +1,8 @@
-import { CheckPahcerStatusUseCase } from '@pahcer/core/application/checkPahcerStatusUseCase';
-import { CommitResultsUseCase } from '@pahcer/core/application/commitResultsUseCase';
-import { CopySourceAtExecutionUseCase } from '@pahcer/core/application/copySourceAtExecutionUseCase';
-import { InitializeUseCase } from '@pahcer/core/application/initializeUseCase';
-import { LoadComparisonDataUseCase } from '@pahcer/core/application/loadComparisonDataUseCase';
-import { LoadPahcerTreeDataUseCase } from '@pahcer/core/application/loadPahcerTreeDataUseCase';
-import { OpenCaseFileUseCase } from '@pahcer/core/application/openCaseFileUseCase';
-import type { ITestCaseSummaryQueryService } from '@pahcer/core/application/queryServices/testCaseSummaryQueryService';
-import type { IComparisonConfigRepository } from '@pahcer/core/application/repositories/IComparisonConfigRepository';
-import { RunPahcerUseCase } from '@pahcer/core/application/runPahcerUseCase';
-import { ShowExecutionDiffUseCase } from '@pahcer/core/application/showExecutionDiffUseCase';
-import { UpdateExecutionCommentUseCase } from '@pahcer/core/application/updateExecutionCommentUseCase';
-import { VisualizerUseCase } from '@pahcer/core/application/visualizerUseCase';
-import type { IExecutionRepository } from '@pahcer/core/domain/interfaces/IExecutionRepository';
-import type { IPahcerConfigRepository } from '@pahcer/core/domain/interfaces/IPahcerConfigRepository';
-import type { ITestCaseRepository } from '@pahcer/core/domain/interfaces/ITestCaseRepository';
-import { ComparisonConfigRepository } from '@pahcer/node-adapters/infrastructure/comparisonConfigRepository';
-import { ExecutionRepository } from '@pahcer/node-adapters/infrastructure/executionRepository';
-import { FileAnalyzer } from '@pahcer/node-adapters/infrastructure/fileAnalyzer';
-import { GitignoreAdapter } from '@pahcer/node-adapters/infrastructure/gitignoreAdapter';
-import { InOutFilesAdapter } from '@pahcer/node-adapters/infrastructure/inOutFilesAdapter';
-import { PahcerConfigRepository } from '@pahcer/node-adapters/infrastructure/pahcerConfigRepository';
-import { TestCaseRepository } from '@pahcer/node-adapters/infrastructure/testCaseRepository';
-import { TestCaseSummaryQueryService } from '@pahcer/node-adapters/infrastructure/testCaseSummaryQueryService';
-import { TesterDownloader } from '@pahcer/node-adapters/infrastructure/testerDownloader';
-import { VisualizerAdapter } from '@pahcer/node-adapters/infrastructure/visualizerAdapter';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { GitAdapter } from './infrastructure/gitAdapter';
-import { PahcerAdapter } from './infrastructure/pahcerAdapter';
+import { startCore } from './core/loadCore';
+import { PahcerCore } from './core/pahcerCore';
+import { createCoreHost } from './coreHost';
 import { AppUIConfig } from './presentation/appUIConfig';
 import { addCommentCommand } from './presentation/controller/commands/addCommentCommand';
 import { changeSortOrderCommand } from './presentation/controller/commands/changeSortOrderCommand';
@@ -57,24 +33,6 @@ import { TreeItemBuilder } from './presentation/view/treeView/treeItemBuilder';
 import { VSCodeUIContext } from './presentation/vscodeUIContext';
 
 /**
- * アダプター（インフラ層コンポーネント）の集合
- */
-interface Adapters {
-  pahcerAdapter: PahcerAdapter;
-  executionRepository: IExecutionRepository;
-  fileAnalyzer: FileAnalyzer;
-  inOutFilesAdapter: InOutFilesAdapter;
-  pahcerConfigRepository: IPahcerConfigRepository;
-  gitignoreAdapter: GitignoreAdapter;
-  gitAdapter: GitAdapter;
-  testCaseRepository: ITestCaseRepository;
-  testCaseSummaryQueryService: ITestCaseSummaryQueryService;
-  testerDownloader: TesterDownloader;
-  comparisonConfigRepository: IComparisonConfigRepository;
-  visualizerAdapter: VisualizerAdapter;
-}
-
-/**
  * コントローラー（ビューコントローラー）の集合
  */
 interface Controllers {
@@ -84,157 +42,21 @@ interface Controllers {
 }
 
 /**
- * ユースケース層の集合
- */
-interface UseCases {
-  commitResultsUseCase: CommitResultsUseCase;
-  runPahcerUseCase: RunPahcerUseCase;
-  loadPahcerTreeDataUseCase: LoadPahcerTreeDataUseCase;
-  loadComparisonDataUseCase: LoadComparisonDataUseCase;
-  initializeUseCase: InitializeUseCase;
-  checkPahcerStatusUseCase: CheckPahcerStatusUseCase;
-  updateExecutionCommentUseCase: UpdateExecutionCommentUseCase;
-  openCaseFileUseCase: OpenCaseFileUseCase;
-  copySourceAtExecutionUseCase: CopySourceAtExecutionUseCase;
-  showExecutionDiffUseCase: ShowExecutionDiffUseCase;
-  visualizerUseCase: VisualizerUseCase;
-}
-
-/**
- * すべてのアダプターを初期化
- */
-async function initializeAdapters(workspaceRoot: string): Promise<Adapters> {
-  const executionRepository = new ExecutionRepository(workspaceRoot);
-  const fileAnalyzer = new FileAnalyzer();
-  const inOutFilesAdapter = new InOutFilesAdapter(workspaceRoot);
-  const pahcerConfigRepository = new PahcerConfigRepository(workspaceRoot);
-  const gitignoreAdapter = new GitignoreAdapter(workspaceRoot);
-  const gitAdapter = new GitAdapter(workspaceRoot);
-  const testCaseRepository = new TestCaseRepository(inOutFilesAdapter, workspaceRoot);
-  const testCaseSummaryQueryService = new TestCaseSummaryQueryService(workspaceRoot);
-  const comparisonConfigRepository = new ComparisonConfigRepository(workspaceRoot);
-  const visualizerAdapter = new VisualizerAdapter(workspaceRoot);
-  const testerDownloader = new TesterDownloader(workspaceRoot);
-  const pahcerAdapter = new PahcerAdapter(pahcerConfigRepository, workspaceRoot);
-
-  return {
-    pahcerAdapter,
-    executionRepository,
-    fileAnalyzer,
-    inOutFilesAdapter,
-    pahcerConfigRepository,
-    gitignoreAdapter,
-    gitAdapter,
-    testCaseRepository,
-    testCaseSummaryQueryService,
-    testerDownloader,
-    comparisonConfigRepository,
-    visualizerAdapter,
-  };
-}
-
-/**
- * ユースケースを初期化
- */
-function initializeUseCases(
-  adapters: Adapters,
-  workspaceName: string,
-  appUIConfig: AppUIConfig,
-): UseCases {
-  const commitResultsUseCase = new CommitResultsUseCase(adapters.gitAdapter, appUIConfig);
-
-  const runPahcerUseCase = new RunPahcerUseCase(
-    adapters.pahcerAdapter,
-    commitResultsUseCase,
-    adapters.inOutFilesAdapter,
-    adapters.fileAnalyzer,
-    adapters.executionRepository,
-    adapters.testCaseRepository,
-    adapters.pahcerConfigRepository,
-  );
-
-  const loadPahcerTreeDataUseCase = new LoadPahcerTreeDataUseCase(
-    adapters.executionRepository,
-    adapters.testCaseRepository,
-    adapters.testCaseSummaryQueryService,
-    adapters.pahcerConfigRepository,
-  );
-  const loadComparisonDataUseCase = new LoadComparisonDataUseCase(
-    adapters.executionRepository,
-    adapters.testCaseRepository,
-    adapters.testCaseSummaryQueryService,
-    adapters.comparisonConfigRepository,
-    adapters.pahcerConfigRepository,
-  );
-
-  const initializeUseCase = new InitializeUseCase(
-    adapters.testerDownloader,
-    adapters.gitignoreAdapter,
-    adapters.pahcerAdapter,
-    adapters.pahcerConfigRepository,
-    workspaceName,
-  );
-  const checkPahcerStatusUseCase = new CheckPahcerStatusUseCase(adapters.pahcerAdapter);
-  const updateExecutionCommentUseCase = new UpdateExecutionCommentUseCase(
-    adapters.executionRepository,
-  );
-  const openCaseFileUseCase = new OpenCaseFileUseCase(adapters.inOutFilesAdapter);
-  const copySourceAtExecutionUseCase = new CopySourceAtExecutionUseCase(
-    adapters.executionRepository,
-    adapters.gitAdapter,
-  );
-  const showExecutionDiffUseCase = new ShowExecutionDiffUseCase(
-    adapters.executionRepository,
-    adapters.gitAdapter,
-  );
-  const visualizerUseCase = new VisualizerUseCase(
-    adapters.inOutFilesAdapter,
-    adapters.executionRepository,
-    adapters.visualizerAdapter,
-  );
-
-  return {
-    commitResultsUseCase,
-    runPahcerUseCase,
-    loadPahcerTreeDataUseCase,
-    loadComparisonDataUseCase,
-    initializeUseCase,
-    checkPahcerStatusUseCase,
-    updateExecutionCommentUseCase,
-    openCaseFileUseCase,
-    copySourceAtExecutionUseCase,
-    showExecutionDiffUseCase,
-    visualizerUseCase,
-  };
-}
-
-/**
  * コントローラーを初期化
  */
-function initializeControllers(
+async function initializeControllers(
   context: vscode.ExtensionContext,
   appUIConfig: AppUIConfig,
-  useCases: UseCases,
-): Controllers {
-  const treeViewController = new PahcerTreeViewController(
-    appUIConfig,
-    useCases.checkPahcerStatusUseCase,
-    useCases.loadPahcerTreeDataUseCase,
-    new TreeItemBuilder(),
-  );
-  const visualizerViewController = new VisualizerViewController(
-    context,
-    useCases.visualizerUseCase,
-  );
-  const comparisonViewController = new ComparisonViewController(
-    context,
-    useCases.loadComparisonDataUseCase,
-  );
-
+  core: PahcerCore,
+): Promise<Controllers> {
   return {
-    treeViewController,
-    visualizerViewController,
-    comparisonViewController,
+    treeViewController: new PahcerTreeViewController(appUIConfig, core, new TreeItemBuilder()),
+    visualizerViewController: new VisualizerViewController(
+      context,
+      core,
+      await core.visualizerDir(),
+    ),
+    comparisonViewController: new ComparisonViewController(context, core),
   };
 }
 
@@ -244,13 +66,9 @@ function initializeControllers(
 function registerInitializationView(
   context: vscode.ExtensionContext,
   vscodeUIContext: VSCodeUIContext,
-  useCases: UseCases,
+  core: PahcerCore,
 ): vscode.Disposable {
-  const webViewController = new InitializationWebViewController(
-    context,
-    vscodeUIContext,
-    useCases.initializeUseCase,
-  );
+  const webViewController = new InitializationWebViewController(context, vscodeUIContext, core);
 
   return vscode.window.registerWebviewViewProvider('pahcerInitialization', webViewController);
 }
@@ -262,7 +80,7 @@ async function registerTreeView(
   appUIConfig: AppUIConfig,
   vscodeUIContext: VSCodeUIContext,
   controllers: Controllers,
-  useCases: UseCases,
+  core: PahcerCore,
 ): Promise<vscode.TreeView<unknown>> {
   const treeView = vscode.window.createTreeView('pahcerResults', {
     treeDataProvider: controllers.treeViewController,
@@ -288,7 +106,7 @@ async function registerTreeView(
 
     // Update context for diff button visibility
     await vscodeUIContext.setCanShowDiff(
-      await useCases.showExecutionDiffUseCase.canShowDiff(checkedResults),
+      (await core.diffResolve(checkedResults)).status === 'shown',
     );
   });
 
@@ -301,13 +119,9 @@ async function registerTreeView(
 function registerRunOptionsView(
   context: vscode.ExtensionContext,
   vscodeUIContext: VSCodeUIContext,
-  useCases: UseCases,
+  core: PahcerCore,
 ): vscode.Disposable {
-  const runOptionsWebViewProvider = new RunOptionsWebViewController(
-    context,
-    vscodeUIContext,
-    useCases.runPahcerUseCase,
-  );
+  const runOptionsWebViewProvider = new RunOptionsWebViewController(context, vscodeUIContext, core);
 
   // Initialize context (show TreeView by default)
   vscodeUIContext.setShowRunOptions(false);
@@ -322,7 +136,8 @@ function registerCommands(
   appUIConfig: AppUIConfig,
   vscodeUIContext: VSCodeUIContext,
   controllers: Controllers,
-  useCases: UseCases,
+  core: PahcerCore,
+  workspaceRoot: string,
 ): vscode.Disposable[] {
   // Initialize grouping context update function
   const updateGroupingContext = async () => {
@@ -339,7 +154,7 @@ function registerCommands(
     ),
     vscode.commands.registerCommand(
       'pahcer-ui.run',
-      runCommand(useCases.runPahcerUseCase, controllers.treeViewController),
+      runCommand(core, controllers.treeViewController),
     ),
     vscode.commands.registerCommand(
       'pahcer-ui.runWithOptions',
@@ -367,28 +182,16 @@ function registerCommands(
     ),
     vscode.commands.registerCommand(
       'pahcer-ui.addComment',
-      addCommentCommand(useCases.updateExecutionCommentUseCase, controllers.treeViewController),
+      addCommentCommand(core, controllers.treeViewController),
     ),
-    vscode.commands.registerCommand(
-      'pahcer-ui.openInputFile',
-      openInputFileCommand(useCases.openCaseFileUseCase),
-    ),
-    vscode.commands.registerCommand(
-      'pahcer-ui.openOutputFile',
-      openOutputFileCommand(useCases.openCaseFileUseCase),
-    ),
-    vscode.commands.registerCommand(
-      'pahcer-ui.openErrorFile',
-      openErrorFileCommand(useCases.openCaseFileUseCase),
-    ),
+    vscode.commands.registerCommand('pahcer-ui.openInputFile', openInputFileCommand(core)),
+    vscode.commands.registerCommand('pahcer-ui.openOutputFile', openOutputFileCommand(core)),
+    vscode.commands.registerCommand('pahcer-ui.openErrorFile', openErrorFileCommand(core)),
     vscode.commands.registerCommand(
       'pahcer-ui.showDiff',
-      showDiffCommand(controllers.treeViewController, useCases.showExecutionDiffUseCase),
+      showDiffCommand(controllers.treeViewController, core, workspaceRoot),
     ),
-    vscode.commands.registerCommand(
-      'pahcer-ui.copySource',
-      copySourceCommand(useCases.copySourceAtExecutionUseCase),
-    ),
+    vscode.commands.registerCommand('pahcer-ui.copySource', copySourceCommand(core)),
   ];
 }
 
@@ -400,29 +203,30 @@ export async function activate(context: vscode.ExtensionContext) {
     return;
   }
 
-  // Initialize all adapters
-  const adapters = await initializeAdapters(workspaceRoot);
-
   // UI を初期化する
   const appUIConfig = new AppUIConfig();
   const vscodeUIContext = new VSCodeUIContext();
   await vscodeUIContext.setShowInitialization(false);
 
-  // Initialize all use cases
+  // Start the Go core
   const workspaceName = vscode.workspace.workspaceFolders?.[0]?.name ?? '';
-  const useCases = initializeUseCases(adapters, workspaceName, appUIConfig);
-  await vscodeUIContext.setPahcerStatus(await useCases.checkPahcerStatusUseCase.check());
+  await startCore(path.join(context.extensionPath, 'dist'));
+  const core = new PahcerCore(
+    workspaceRoot,
+    workspaceName,
+    createCoreHost(workspaceRoot, appUIConfig),
+  );
+  await vscodeUIContext.setPahcerStatus(await core.status());
 
-  // Initialize all controllers
-  const controllers = initializeControllers(context, appUIConfig, useCases);
+  const controllers = await initializeControllers(context, appUIConfig, core);
 
   // Register all views
-  const initializationView = registerInitializationView(context, vscodeUIContext, useCases);
-  const treeView = await registerTreeView(appUIConfig, vscodeUIContext, controllers, useCases);
-  const runOptionsView = registerRunOptionsView(context, vscodeUIContext, useCases);
+  const initializationView = registerInitializationView(context, vscodeUIContext, core);
+  const treeView = await registerTreeView(appUIConfig, vscodeUIContext, controllers, core);
+  const runOptionsView = registerRunOptionsView(context, vscodeUIContext, core);
 
   // Register all commands
-  const commands = registerCommands(appUIConfig, vscodeUIContext, controllers, useCases);
+  const commands = registerCommands(appUIConfig, vscodeUIContext, controllers, core, workspaceRoot);
 
   // Add all disposables to context
   context.subscriptions.push(initializationView, treeView, runOptionsView, ...commands);

@@ -1,10 +1,10 @@
-import type { TreeExecutionStats } from '@pahcer/core/application/dtos/pahcerTreeData';
+import type { TreeExecutionStats } from '@pahcer/protocol/pahcerTreeData';
 import type {
   ExecutionSortOrder,
   GroupingMode,
   PahcerStatusView,
   SeedSortOrder,
-} from '@pahcer/core/application/dtos/pahcerUIState';
+} from '@pahcer/protocol/pahcerUIState';
 
 export type TreeData = {
   executions: TreeExecutionStats['execution'][];

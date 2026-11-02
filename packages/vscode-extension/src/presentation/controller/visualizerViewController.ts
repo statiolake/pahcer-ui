@@ -1,5 +1,7 @@
-import type { VisualizerUseCase } from '@pahcer/core/application/visualizerUseCase';
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { PahcerCore } from '../../core/pahcerCore';
 
 /**
  * ビジュアライザのWebViewコントローラ
@@ -11,7 +13,8 @@ export class VisualizerViewController {
 
   constructor(
     _context: vscode.ExtensionContext,
-    private visualizerUseCase: VisualizerUseCase,
+    private core: PahcerCore,
+    private visualizerDir: string,
   ) {}
 
   /**
@@ -23,7 +26,7 @@ export class VisualizerViewController {
     );
 
     // Check if visualizer is already downloaded
-    let htmlFileName = await this.visualizerUseCase.getCachedHtmlFileName();
+    let htmlFileName = await this.core.visualizerCached();
 
     // Get visualizer URL if HTML file not found
     if (!htmlFileName) {
@@ -66,7 +69,7 @@ export class VisualizerViewController {
         async () => {
           try {
             console.log(`[VisualizerViewController] Starting download`);
-            htmlFileName = await this.visualizerUseCase.download(url);
+            htmlFileName = await this.core.visualizerDownload(url);
             console.log(`[VisualizerViewController] Download completed: ${htmlFileName}`);
           } catch (e) {
             console.error(
@@ -105,10 +108,8 @@ export class VisualizerViewController {
       return;
     }
 
-    const { executionTimeLabel, input, output } = await this.visualizerUseCase.loadCaseData(
-      seed,
-      resultId,
-    );
+    const { executionTitle, input, output } = await this.core.visualizerCase(seed, resultId);
+    const executionTimeLabel = executionTitle ? ` (${executionTitle})` : '';
 
     // Get current zoom level from settings
     const config = vscode.workspace.getConfiguration(this.CONFIG_SECTION);
@@ -138,7 +139,7 @@ export class VisualizerViewController {
         {
           enableScripts: true,
           retainContextWhenHidden: true,
-          localResourceRoots: [vscode.Uri.file(this.visualizerUseCase.getVisualizerDir())],
+          localResourceRoots: [vscode.Uri.file(this.visualizerDir)],
         },
       );
 
@@ -169,7 +170,7 @@ export class VisualizerViewController {
       VisualizerViewController.panelDisposables.push(disposeDisposable);
 
       // Read HTML content
-      let htmlContent = await this.visualizerUseCase.readHtml(htmlFileName);
+      let htmlContent = await this.core.visualizerHtml(htmlFileName);
 
       // Convert local paths to webview URIs
       htmlContent = await this.convertResourcePaths(htmlContent, panel.webview);
@@ -196,9 +197,9 @@ export class VisualizerViewController {
     match = srcRelativeRegex.exec(html);
     while (match !== null) {
       const fileName = match[1];
-      if (await this.visualizerUseCase.resourceExists(fileName)) {
+      if (existsSync(path.join(this.visualizerDir, fileName))) {
         const resourceUri = webview.asWebviewUri(
-          vscode.Uri.file(this.visualizerUseCase.getResourcePath(fileName)),
+          vscode.Uri.file(path.join(this.visualizerDir, fileName)),
         );
         console.log(
           `[VisualizerViewController] Converted relative path: ./${fileName} -> ${resourceUri}`,
@@ -215,9 +216,9 @@ export class VisualizerViewController {
     match = srcProtocolRegex.exec(html);
     while (match !== null) {
       const fileName = match[1];
-      if (await this.visualizerUseCase.resourceExists(fileName)) {
+      if (existsSync(path.join(this.visualizerDir, fileName))) {
         const resourceUri = webview.asWebviewUri(
-          vscode.Uri.file(this.visualizerUseCase.getResourcePath(fileName)),
+          vscode.Uri.file(path.join(this.visualizerDir, fileName)),
         );
         console.log(
           `[VisualizerViewController] Converted protocol-relative URL: ${fileName} -> ${resourceUri}`,
@@ -234,9 +235,9 @@ export class VisualizerViewController {
     match = importRegex.exec(html);
     while (match !== null) {
       const fileName = match[1];
-      if (await this.visualizerUseCase.resourceExists(fileName)) {
+      if (existsSync(path.join(this.visualizerDir, fileName))) {
         const resourceUri = webview.asWebviewUri(
-          vscode.Uri.file(this.visualizerUseCase.getResourcePath(fileName)),
+          vscode.Uri.file(path.join(this.visualizerDir, fileName)),
         );
         console.log(
           `[VisualizerViewController] Converted module import: ./${fileName} -> ${resourceUri}`,

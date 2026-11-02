@@ -1,20 +1,18 @@
-import type { CopySourceAtExecutionUseCase } from '@pahcer/core/application/copySourceAtExecutionUseCase';
 import * as vscode from 'vscode';
+import type { PahcerCore } from '../../../core/pahcerCore';
 import type { PahcerTreeItem } from '../pahcerTreeViewController';
 
 /**
  * 選択した実行時点でのソースコードをクリップボードにコピーするコマンド
  */
-export function copySourceCommand(
-  copySourceAtExecutionUseCase: CopySourceAtExecutionUseCase,
-): (item: PahcerTreeItem) => Promise<void> {
+export function copySourceCommand(core: PahcerCore): (item: PahcerTreeItem) => Promise<void> {
   return async (item: PahcerTreeItem) => {
     try {
       if (!item.executionId) {
         return;
       }
 
-      const preparation = await copySourceAtExecutionUseCase.prepare(item.executionId);
+      const preparation = await core.sourcePrepare(item.executionId);
 
       let selectedFile: string;
 
@@ -59,11 +57,8 @@ export function copySourceCommand(
       }
 
       // ファイル内容を取得
-      const content = await copySourceAtExecutionUseCase.loadContent(
-        item.executionId,
-        selectedFile,
-      );
-      if (content === undefined) {
+      const content = await core.sourceContent(item.executionId, selectedFile);
+      if (content === null) {
         vscode.window.showErrorMessage('実行情報が見つかりません');
         return;
       }

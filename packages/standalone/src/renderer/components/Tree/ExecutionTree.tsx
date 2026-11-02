@@ -1,7 +1,4 @@
-import type {
-  TreeExecutionCases,
-  TreeExecutionStats,
-} from '@pahcer/core/application/dtos/pahcerTreeData';
+import type { TreeExecutionCases, TreeExecutionStats } from '@pahcer/protocol/pahcerTreeData';
 import { type FormEvent, useState } from 'react';
 
 import { executionDescription, executionTreeLabel } from '../../utils/format';

@@ -1,40 +1,17 @@
-import type { RunPahcerUseCase } from '@pahcer/core/application/runPahcerUseCase';
 import * as vscode from 'vscode';
+import type { PahcerCore } from '../../../core/pahcerCore';
 import type { PahcerTreeViewController } from '../pahcerTreeViewController';
-
-/**
- * Git統合を有効にするか確認するダイアログを表示
- */
-async function confirmGitIntegration(): Promise<boolean> {
-  const result = await vscode.window.showWarningMessage(
-    'Pahcer UIでGit統合を有効にしますか？',
-    {
-      modal: true,
-      detail:
-        '有効にすると、テスト実行前に自動的にコミットを作成し、後でバージョン間の差分を確認できます。\n\n' +
-        '⚠️ 注意: ワークスペース内のすべての変更ファイルが自動的にコミットされます。' +
-        '.gitignoreを注意深く確認し、コミットしたくないファイルが除外されていることを確認してください。',
-    },
-    { title: '有効にする' },
-    { title: '無効にする', isCloseAffordance: true },
-  );
-
-  return result !== undefined && result.title === '有効にする';
-}
 
 /**
  * pahcer run コマンドハンドラ
  */
 export function runCommand(
-  runPahcerUseCase: RunPahcerUseCase,
+  core: PahcerCore,
   treeViewController: PahcerTreeViewController,
 ): () => Promise<void> {
   return async () => {
     try {
-      const result = await runPahcerUseCase.handle({
-        options: {},
-        confirmGitIntegration,
-      });
+      const result = await core.run({ freezeBestScores: false });
       treeViewController.refresh();
 
       // ユースケースからのメッセージを表示

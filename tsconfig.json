@@ -14,11 +14,10 @@
     "noUnusedParameters": true /* Report errors on unused parameters. */,
     "baseUrl": ".",
     "paths": {
-      "@pahcer/core/*": ["packages/core/src/*"],
-      "@pahcer/node-adapters/*": ["packages/node-adapters/src/*"],
+      "@pahcer/protocol/*": ["packages/protocol/src/*"],
       "@pahcer/vscode-extension/*": ["packages/vscode-extension/src/*"]
     }
   },
-  "include": ["packages/**/*"],
+  "include": ["packages/**/*", "scripts/**/*"],
   "exclude": ["node_modules", "dist"]
 }

@@ -1,7 +1,4 @@
-import type {
-  TreeSeedExecution,
-  TreeSeedStats,
-} from '@pahcer/core/application/dtos/pahcerTreeData';
+import type { TreeSeedExecution, TreeSeedStats } from '@pahcer/protocol/pahcerTreeData';
 
 import { formatExecutionTime, formatSeed, seedExecutionLabel } from '../../utils/format';
 import { EmptyState } from '../common/EmptyState';

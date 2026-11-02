@@ -1,20 +1,19 @@
-import type { ComparisonData } from '@pahcer/core/application/dtos/comparisonData';
+import type { ComparisonData } from '@pahcer/protocol/comparisonData';
 import type {
   TreeExecutionCases,
   TreeSeedExecution,
   TreeSeedStats,
-} from '@pahcer/core/application/dtos/pahcerTreeData';
+} from '@pahcer/protocol/pahcerTreeData';
 import {
   buildPahcerUIPath,
   type PahcerUIRoute,
   parsePahcerUIPath,
-} from '@pahcer/core/application/dtos/pahcerUIRoute';
+} from '@pahcer/protocol/pahcerUIRoute';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchJson } from './api';
 import { Button } from './components/common/Button';
 import { EmptyState } from './components/common/EmptyState';
-import { Modal } from './components/common/Modal';
 import {
   ToastContainer,
   type ToastItem,

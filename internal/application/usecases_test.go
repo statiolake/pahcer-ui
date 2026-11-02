@@ -358,13 +358,13 @@ func TestDiff(t *testing.T) {
 		{ID: "old", StartTime: at(1), CommitHash: "aaa"},
 		{ID: "nohash", StartTime: at(3)},
 	}}
-	diff := Diff{Executions: executions, Git: &fakeGit{log: &log}}
+	diff := Diff{Executions: executions, Git: &fakeGit{log: &log, files: []string{"a.rs", "tools/x", "b.rs", "c.rs", "d.rs"}}}
 
 	result, err := diff.Load([]string{"new", "old"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Status != DiffShown || result.Older.CommitHash != "aaa" || result.Files[0].File != "aaa..bbb" {
+	if result.Status != DiffShown || result.Older.CommitHash != "aaa" || result.Files[0].Patch != "aaa..bbb:a.rs" || len(result.Files) != MaxDiffFiles {
 		t.Errorf("result = %+v", result)
 	}
 	if got, _ := diff.Load([]string{"new"}); got.Status != DiffInvalidSelection {

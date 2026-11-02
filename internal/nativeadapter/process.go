@@ -1,3 +1,5 @@
+//go:build !js
+
 package nativeadapter
 
 import (
@@ -55,9 +57,6 @@ func (p Pahcer) Init(r application.InitRequest) error {
 	return err
 }
 
-// maxDiffFiles limits how many files a diff view renders at once.
-const maxDiffFiles = 3
-
 // Git runs the git CLI.
 type Git struct{ Root string }
 
@@ -89,30 +88,15 @@ func (g Git) CommitAll(message string) (string, error) {
 	return strings.TrimSpace(hash), err
 }
 
-// isSourceFile excludes tools/, dot-paths, and data files from source listings.
-func isSourceFile(file string) bool {
-	if strings.HasPrefix(file, "tools/") {
-		return false
-	}
-	for _, part := range strings.Split(file, "/") {
-		if strings.HasPrefix(part, ".") {
-			return false
-		}
-	}
-	lower := strings.ToLower(file)
-	return !strings.HasSuffix(lower, ".txt") && !strings.HasSuffix(lower, ".json") && !strings.HasSuffix(lower, ".html")
-}
-
-func (g Git) SourceFilesAt(commitHash string) ([]string, error) {
+func (g Git) FilesAt(commitHash string) ([]string, error) {
 	output, err := g.git("ls-tree", "-r", "--name-only", commitHash)
 	if err != nil {
 		return nil, err
 	}
 	files := []string{}
 	for _, line := range strings.Split(output, "\n") {
-		file := strings.TrimSpace(line)
-		if file != "" && isSourceFile(file) {
-			files = append(files, file)
+		if line != "" {
+			files = append(files, line)
 		}
 	}
 	return files, nil
@@ -122,26 +106,22 @@ func (g Git) FileContentAt(commitHash, file string) (string, error) {
 	return g.git("show", commitHash+":"+file)
 }
 
-func (g Git) DiffFiles(olderHash, newerHash string) ([]application.DiffFile, error) {
+func (g Git) ChangedTextFiles(olderHash, newerHash string) ([]string, error) {
 	output, err := g.git("diff", "--numstat", olderHash, newerHash)
 	if err != nil {
 		return nil, err
 	}
-	diffs := []application.DiffFile{}
+	files := []string{}
 	for _, line := range strings.Split(output, "\n") {
 		parts := strings.SplitN(line, "\t", 3)
 		// Binary files are reported as "- -".
-		if len(parts) < 3 || (parts[0] == "-" && parts[1] == "-") || !isSourceFile(parts[2]) {
-			continue
+		if len(parts) == 3 && !(parts[0] == "-" && parts[1] == "-") {
+			files = append(files, parts[2])
 		}
-		if len(diffs) == maxDiffFiles {
-			break
-		}
-		patch, err := g.git("diff", "--no-ext-diff", olderHash, newerHash, "--", parts[2])
-		if err != nil {
-			return nil, err
-		}
-		diffs = append(diffs, application.DiffFile{File: parts[2], Patch: patch})
 	}
-	return diffs, nil
+	return files, nil
+}
+
+func (g Git) Patch(olderHash, newerHash, file string) (string, error) {
+	return g.git("diff", "--no-ext-diff", olderHash, newerHash, "--", file)
 }

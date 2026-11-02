@@ -142,16 +142,19 @@ func TestGit(t *testing.T) {
 	if err != nil || second == first {
 		t.Fatalf("second = %s, %v", second, err)
 	}
-	files, err := g.SourceFilesAt(first)
-	if err != nil || len(files) != 1 || files[0] != "main.rs" {
+	files, err := g.FilesAt(first)
+	if err != nil || len(files) != 3 {
 		t.Errorf("files = %v, %v", files, err)
 	}
 	if content, err := g.FileContentAt(first, "main.rs"); content != "one\n" || err != nil {
 		t.Errorf("content = %q, %v", content, err)
 	}
-	diffs, err := g.DiffFiles(first, second)
-	if err != nil || len(diffs) != 1 || !strings.Contains(diffs[0].Patch, "+two") {
-		t.Errorf("diffs = %+v, %v", diffs, err)
+	changed, err := g.ChangedTextFiles(first, second)
+	if err != nil || len(changed) != 1 || changed[0] != "main.rs" {
+		t.Errorf("changed = %v, %v", changed, err)
+	}
+	if patch, err := g.Patch(first, second, "main.rs"); err != nil || !strings.Contains(patch, "+two") {
+		t.Errorf("patch = %q, %v", patch, err)
 	}
 }
 

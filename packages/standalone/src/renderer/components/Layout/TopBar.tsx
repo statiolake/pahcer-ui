@@ -1,4 +1,4 @@
-import type { PahcerStatusView } from '@pahcer/core/application/dtos/pahcerUIState';
+import type { PahcerStatusView } from '@pahcer/protocol/pahcerUIState';
 import { useEffect, useRef, useState } from 'react';
 
 import type { RunOptions } from '../../types';

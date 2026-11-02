@@ -8,7 +8,6 @@ const USE_CONFIG_PLACEHOLDER = '(設定値を使う)';
 
 type RunOptionsPanelProps = {
   onRun: (options: RunOptions) => void;
-  onCancel: () => void;
 };
 
 type SeedInputParseResult =
@@ -69,10 +68,14 @@ export function RunOptionsPanel(props: RunOptionsPanelProps) {
     });
   }
 
+  const caseCount =
+    startSeedParseResult.kind === 'number' && endSeedParseResult.kind === 'number' && canSubmit
+      ? endSeedParseResult.value - startSeedParseResult.value
+      : undefined;
+
   return (
-    <div className="runOptionsPanel">
-      <p className="formIntro">実行範囲やオプションを指定してテストを実行します。</p>
-      <form className="form" noValidate onSubmit={handleSubmit}>
+    <form className="runOptionsPanel" noValidate onSubmit={handleSubmit}>
+      <div className="runOptionsSeeds">
         <div className="formField">
           <label htmlFor={startSeedId}>開始 Seed</label>
           <input
@@ -86,12 +89,9 @@ export function RunOptionsPanel(props: RunOptionsPanelProps) {
             onBlur={handleStartSeedBlur}
             onChange={(event) => setStartSeedInput(event.target.value)}
           />
-          <div className="fieldHelp">
-            テストケースの開始seed値を指定します。空欄なら pahcer config の start_seed を使います。
-          </div>
         </div>
         <div className="formField">
-          <label htmlFor={endSeedId}>終了 Seed</label>
+          <label htmlFor={endSeedId}>終了 Seed (含まない)</label>
           <input
             id={endSeedId}
             type="number"
@@ -103,52 +103,44 @@ export function RunOptionsPanel(props: RunOptionsPanelProps) {
             onBlur={handleEndSeedBlur}
             onChange={(event) => setEndSeedInput(event.target.value)}
           />
-          <div className="fieldHelp">
-            テストケースの終了seed値を指定します。[start_seed, end_seed)
-            の半開区間が実行されるため、end_seedは区間に含まれません。空欄なら pahcer config の
-            end_seed を使います。
-          </div>
         </div>
-        <div className="formField">
-          <div className="checkboxControl">
-            <input
-              id={freezeBestScoresId}
-              type="checkbox"
-              checked={freezeBestScores}
-              onChange={(event) => setFreezeBestScores(event.target.checked)}
-            />
-            <label htmlFor={freezeBestScoresId}>
-              ベストスコアを更新しない (--freeze-best-scores)
-            </label>
-          </div>
-          <div className="fieldHelp">
-            チェックすると、ベストスコアの更新を行わずにテストを実行します。
-          </div>
-        </div>
-        <div className="formField">
-          <div className="checkboxControl">
-            <input
-              id={enableGitIntegrationId}
-              type="checkbox"
-              checked={enableGitIntegration === true}
-              onChange={(event) => setEnableGitIntegration(event.target.checked)}
-            />
-            <label htmlFor={enableGitIntegrationId}>Git 連携を使う</label>
-          </div>
-          <div className="fieldHelp">
-            実行前後で結果と差分をコミットして比較できるようにします。
-          </div>
-        </div>
-        <div className="formActions">
-          <Button variant="primary" type="submit" disabled={!canSubmit}>
-            実行
-          </Button>
-          <Button variant="secondary" onClick={props.onCancel}>
-            キャンセル
-          </Button>
-        </div>
-      </form>
-    </div>
+      </div>
+      <div className="fieldHelp">
+        {caseCount === undefined
+          ? '空欄の項目は pahcer_config.toml の値を使います。範囲は [開始, 終了) です。'
+          : `${caseCount} ケース (seed ${startSeedParseResult.kind === 'number' ? startSeedParseResult.value : ''} 〜 ${endSeedParseResult.kind === 'number' ? endSeedParseResult.value - 1 : ''})`}
+      </div>
+      <div className="checkboxControl">
+        <input
+          id={freezeBestScoresId}
+          type="checkbox"
+          checked={freezeBestScores}
+          onChange={(event) => setFreezeBestScores(event.target.checked)}
+        />
+        <label htmlFor={freezeBestScoresId} title="--freeze-best-scores">
+          ベストスコアを更新しない
+        </label>
+      </div>
+      <div className="checkboxControl">
+        <input
+          id={enableGitIntegrationId}
+          type="checkbox"
+          checked={enableGitIntegration === true}
+          onChange={(event) => setEnableGitIntegration(event.target.checked)}
+        />
+        <label
+          htmlFor={enableGitIntegrationId}
+          title="実行前後で結果と差分をコミットして比較できるようにします"
+        >
+          Git 連携を使う
+        </label>
+      </div>
+      <div className="formActions">
+        <Button variant="primary" type="submit" disabled={!canSubmit}>
+          実行
+        </Button>
+      </div>
+    </form>
   );
 }
 

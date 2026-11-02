@@ -3,35 +3,35 @@ const esbuild = require('esbuild');
 const production = process.argv.includes('--production');
 
 async function main() {
+  const common = {
+    bundle: true,
+    minify: production,
+    sourcemap: !production,
+    sourcesContent: false,
+    logLevel: 'info',
+  };
   await Promise.all([
     esbuild.build({
-      entryPoints: ['packages/web-interface/src/server.ts'],
-      bundle: true,
+      ...common,
+      entryPoints: ['packages/standalone/src/main/main.ts'],
       format: 'cjs',
       platform: 'node',
       target: 'node22',
-      outfile: 'dist/web/server.js',
-      minify: production,
-      sourcemap: !production,
-      sourcesContent: false,
-      logLevel: 'info',
+      outfile: 'dist/standalone/main.js',
+      external: ['electron'],
     }),
     esbuild.build({
-      entryPoints: ['packages/web-interface/src/client/index.tsx'],
-      bundle: true,
+      ...common,
+      entryPoints: ['packages/standalone/src/renderer/index.tsx'],
       format: 'iife',
       platform: 'browser',
       target: 'es2020',
       jsx: 'automatic',
       jsxImportSource: 'react',
-      outfile: 'dist/web/public/app.js',
-      minify: production,
-      sourcemap: !production,
-      sourcesContent: false,
+      outfile: 'dist/standalone/public/app.js',
       define: {
         'process.env.NODE_ENV': production ? '"production"' : '"development"',
       },
-      logLevel: 'info',
     }),
   ]);
 }

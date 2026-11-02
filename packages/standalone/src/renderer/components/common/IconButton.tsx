@@ -9,6 +9,7 @@ type IconButtonProps = {
   variant?: IconButtonVariant;
   size?: IconButtonSize;
   active?: boolean;
+  expanded?: boolean;
   disabled?: boolean;
   onClick?: () => void;
 };
@@ -19,6 +20,7 @@ export function IconButton({
   variant = 'ghost',
   size = 'md',
   active = false,
+  expanded,
   disabled = false,
   onClick,
 }: IconButtonProps) {
@@ -32,6 +34,7 @@ export function IconButton({
       className={classes}
       aria-label={label}
       title={label}
+      aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
     >

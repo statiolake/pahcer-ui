@@ -11,6 +11,7 @@ esbuild
     target: 'node22',
     outfile: 'dist/pahcer-ui.js',
     banner: { js: '#!/usr/bin/env node' },
+    external: ['electron'],
     minify: production,
     sourcemap: !production,
     sourcesContent: false,

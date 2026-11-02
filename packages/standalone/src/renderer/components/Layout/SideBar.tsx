@@ -3,10 +3,9 @@ import type {
   GroupingMode,
   SeedSortOrder,
 } from '@pahcer/core/application/dtos/pahcerUIState';
-import type { ReactNode } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import type { WebPreferences } from '../../types';
-import { IconHash, IconSortAsc, IconTree } from '../Tree/icons';
 
 const executionSortOptions: Array<{ value: ExecutionSortOrder; label: string }> = [
   { value: 'seedAsc', label: 'シードの昇順' },
@@ -28,10 +27,49 @@ type SideBarProps = {
   mode: GroupingMode;
   preferences: WebPreferences;
   onUpdatePreferences: (next: Partial<WebPreferences>) => void;
+  header: ReactNode;
   children: ReactNode;
 };
 
+const WIDTH_KEY = 'pahcer-ui.sidebarWidth';
+const MIN_WIDTH = 220;
+const MAX_WIDTH = 560;
+
+function clampWidth(width: number): number {
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width));
+}
+
+function useSidebarWidth() {
+  const [width, setWidth] = useState(() =>
+    clampWidth(Number(localStorage.getItem(WIDTH_KEY)) || 320),
+  );
+  useEffect(() => {
+    document.documentElement.style.setProperty('--sidebar-w', `${width}px`);
+    localStorage.setItem(WIDTH_KEY, String(width));
+  }, [width]);
+  return [width, setWidth] as const;
+}
+
 export function SideBar(props: SideBarProps) {
+  const [width, setWidth] = useSidebarWidth();
+  const [dragging, setDragging] = useState(false);
+  const startResize = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const startX = event.clientX;
+      const startWidth = width;
+      setDragging(true);
+      const move = (e: PointerEvent) => setWidth(clampWidth(startWidth + e.clientX - startX));
+      const up = () => {
+        setDragging(false);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    },
+    [width, setWidth],
+  );
+
   const sortOptions = props.mode === 'byExecution' ? executionSortOptions : seedSortOptions;
   const sortValue =
     props.mode === 'byExecution'
@@ -40,6 +78,7 @@ export function SideBar(props: SideBarProps) {
 
   return (
     <aside className="sideBar">
+      {props.header}
       <div className="treeToolbar">
         <fieldset className="toggleGroup">
           <legend className="srOnly">表示モード</legend>
@@ -49,7 +88,6 @@ export function SideBar(props: SideBarProps) {
             aria-pressed={props.mode === 'byExecution'}
             onClick={() => props.onUpdatePreferences({ groupingMode: 'byExecution' })}
           >
-            <IconTree />
             <span>実行</span>
           </button>
           <button
@@ -58,12 +96,10 @@ export function SideBar(props: SideBarProps) {
             aria-pressed={props.mode === 'bySeed'}
             onClick={() => props.onUpdatePreferences({ groupingMode: 'bySeed' })}
           >
-            <IconHash />
             <span>Seed</span>
           </button>
         </fieldset>
         <div className="sortControl">
-          <IconSortAsc />
           <select
             aria-label="並び順"
             value={sortValue}
@@ -84,6 +120,11 @@ export function SideBar(props: SideBarProps) {
         </div>
       </div>
       {props.children}
+      <div
+        className={dragging ? 'sideBarResizer active' : 'sideBarResizer'}
+        aria-hidden="true"
+        onPointerDown={startResize}
+      />
     </aside>
   );
 }

@@ -4,29 +4,20 @@ export const globalStyles = `
 ${designTokens}
 
 * { box-sizing: border-box; }
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(106, 118, 112, 0.42) transparent;
-}
-*::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
 *::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: var(--radius-pill);
-  background: rgba(106, 118, 112, 0.36);
-  background-clip: content-box;
+  background: var(--scroll-thumb);
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
 }
-*::-webkit-scrollbar-thumb:hover {
-  background: rgba(106, 118, 112, 0.54);
-  background-clip: content-box;
-}
+*::-webkit-scrollbar-thumb:hover { background-color: var(--soft); background-clip: padding-box; }
 html, body, #root { height: 100%; }
 body {
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -84,6 +75,9 @@ button:disabled {
 }
 .button.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
 .button.secondary { background: var(--surface); }
+input, select, textarea, pre, code, .selectable {
+  user-select: text;
+}
 input, select, textarea {
   min-height: var(--control-base);
   width: 100%;
@@ -229,11 +223,7 @@ main {
 }
 .welcomeCard {
   width: min(var(--width-welcome), 100%);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
   padding: var(--space-5);
-  box-shadow: var(--shadow-sm);
 }
 .welcomeIcon {
   width: var(--size-icon-frame);
@@ -414,20 +404,57 @@ main {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(var(--width-sidebar-min), var(--width-sidebar-max)) minmax(0, 1fr);
-  padding: var(--space-2);
-  gap: var(--space-2);
+  grid-template-columns: var(--sidebar-w, 320px) minmax(0, 1fr);
   overflow: hidden;
 }
 .sideBar, .mainPanel {
   min-height: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
-.sideBar { display: flex; flex-direction: column; }
+.sideBar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.sideBarResizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 5px;
+  z-index: 3;
+  cursor: col-resize;
+}
+.sideBarResizer:hover, .sideBarResizer.active { background: var(--accent); opacity: 0.5; }
+.titleDrag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--bar-base);
+  -webkit-app-region: drag;
+}
+.titleBar, .panelTabs { -webkit-app-region: drag; }
+.titleBar button, .panelTabs button, .panelTabs select, .panelTabs input { -webkit-app-region: no-drag; }
+/* Room for the native traffic lights. */
+.titleBar {
+  flex: none;
+  height: var(--bar-base);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3) 0 84px;
+  border-bottom: 1px solid var(--line);
+}
+.titleBar .workspaceName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
 .panelHeader p {
   margin: var(--space-1) 0 0;
   color: var(--muted);
@@ -440,20 +467,18 @@ main {
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
 }
 .treeToolbar > .toggleGroup {
   flex: 0 0 auto;
 }
 .treeToolbar > .sortControl {
-  flex: 0 0 auto;
-  margin-left: auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 .treeToolbar select {
-  width: auto;
+  flex: 1 1 0;
+  width: 100%;
   min-width: 0;
-  max-width: var(--width-sort-control);
 }
 .sortControl {
   min-width: 0;
@@ -500,29 +525,16 @@ main {
   scrollbar-gutter: stable;
   list-style: none;
   margin: 0;
-  padding: var(--space-1);
+  padding: var(--space-1) 0;
 }
 .treeGroup {
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
+  border: 0;
+  border-radius: 0;
   padding: 0;
 }
-.treeGroup + .treeGroup { margin-top: var(--space-1); }
-.treeGroup:hover {
-  background: var(--surface-muted);
-  border-color: transparent;
-}
-.treeGroup:hover .treeRow { background: transparent; }
-.treeGroup:has(:focus-visible) {
-  border-color: var(--line);
-}
 .executionTreeGroup {
-  --execution-commit-lane-x: calc(
-    var(--space-1) + var(--size-icon-md) + var(--space-1) + var(--size-icon-sm) +
-    var(--space-1) + (var(--size-icon-sm) / 2)
-  );
-  --execution-commit-row-center-y: calc(var(--space-1) + (var(--control-md) / 2));
-  --execution-commit-dot-size: 10px;
+  --execution-commit-lane-x: 16px;
+  --execution-commit-row-center-y: calc(var(--control-md) / 2);
   --execution-commit-dot-color: var(--accent);
   position: relative;
 }
@@ -530,22 +542,6 @@ main {
 .executionTreeGroup > .children {
   position: relative;
   z-index: 1;
-}
-.executionTreeGroup > .children {
-  margin-left: calc(var(--execution-commit-lane-x) + var(--space-2));
-}
-.commitGraphGroup > .commitGraphDot {
-  position: absolute;
-  left: var(--execution-commit-lane-x);
-  top: var(--execution-commit-row-center-y);
-  z-index: 2;
-  width: var(--execution-commit-dot-size);
-  height: var(--execution-commit-dot-size);
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: var(--execution-commit-dot-color);
-  border: var(--size-hairline) solid var(--surface);
-  pointer-events: none;
 }
 .commitGraphGroup.commitGraphStatus-success {
   --execution-commit-dot-color: var(--success);
@@ -562,25 +558,25 @@ main {
   position: absolute;
   left: var(--execution-commit-lane-x);
   z-index: 0;
-  width: var(--size-tree-line);
+  width: 1px;
   transform: translateX(-50%);
   background: var(--execution-commit-dot-color);
   pointer-events: none;
 }
 .commitGraphGroup::before {
-  top: var(--space-1);
+  top: 0;
   height: calc(var(--control-md) / 2);
 }
 .commitGraphGroup.connectsPrevious::before {
-  top: calc(var(--space-1) * -1);
-  height: calc((var(--space-1) * 2) + (var(--control-md) / 2));
+  top: 0;
+  height: calc(var(--control-md) / 2);
 }
 .commitGraphGroup::after {
   top: var(--execution-commit-row-center-y);
-  bottom: calc(100% - var(--space-1) - var(--control-md));
+  bottom: calc(100% - var(--control-md));
 }
 .commitGraphGroup.connectsNext::after {
-  bottom: calc(var(--space-1) * -1);
+  bottom: 0;
 }
 .treeRow {
   position: relative;
@@ -588,51 +584,53 @@ main {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   text-align: left;
   border: 0;
-  border-left: var(--size-tree-line) solid transparent;
   background: transparent;
-  padding: 1px var(--space-1) 1px calc(var(--space-1) - var(--size-tree-line));
-  border-radius: var(--radius-md);
+  padding: 0 var(--space-2);
+  border-radius: 0;
   color: var(--text);
 }
-.treeRow:hover { background: var(--surface-muted); }
-.treeRow.latest {
-  border-left-color: var(--accent);
-}
+.treeRow:hover { background: var(--bg-hover); }
+.treeRow.selected, .treeRow.selected:hover { background: var(--bg-selected); }
 .treeRow.latest .treeLabel {
   font-weight: 600;
 }
-.caseRow.failed {
-  color: var(--danger-text);
-  background: var(--danger-soft);
-}
+.caseRow.failed { color: var(--danger-text); }
 .caseRow.failed .description {
   color: var(--danger-text);
 }
 .seedExecutionRow.failed .treeLabel {
   color: var(--danger-text);
 }
-.disclosure {
-  min-height: var(--control-sm);
-  width: var(--size-icon-md);
-  flex: 0 0 var(--size-icon-md);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--soft);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-solid);
+.leadSlot {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
 }
-.disclosure:hover { background: transparent; border-color: transparent; color: var(--text); }
+.leadSlot > * { grid-area: 1 / 1; }
 .treeCheckbox {
-  width: var(--size-icon-sm);
-  height: var(--size-icon-sm);
-  min-height: var(--size-icon-sm);
-  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  min-height: 14px;
   margin: 0;
   accent-color: var(--accent);
+  opacity: 0;
+}
+/* The checkbox takes over the status icon's slot on hover and while selected. */
+.treeRow:hover .treeCheckbox, .treeCheckbox:checked, .treeCheckbox:focus-visible { opacity: 1; }
+.treeRow:hover .leadSlot > :not(.treeCheckbox),
+.leadSlot:has(:checked) > :not(.treeCheckbox) { visibility: hidden; }
+.commitDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--execution-commit-dot-color);
 }
 .treeIcon {
   width: var(--size-icon-sm);
@@ -663,6 +661,7 @@ main {
   font-weight: 500;
 }
 button.treeLabel {
+  justify-content: flex-start;
   border: 0;
   background: transparent;
   padding: 0;
@@ -714,8 +713,8 @@ button.treeLabel:hover {
   background: linear-gradient(
     to right,
     transparent,
-    var(--surface-muted) 30%,
-    var(--surface-muted) 100%
+    var(--bg-hover) 30%,
+    var(--bg-hover) 100%
   );
 }
 .rowActions button {
@@ -737,21 +736,11 @@ button.treeLabel:hover {
 .children {
   list-style: none;
   margin: 0;
-  margin-left: var(--control-md);
-  border-left: 1px solid var(--line);
-  padding: var(--space-1) 0 var(--space-1) var(--space-1);
+  padding: 0 0 var(--space-1) var(--space-4);
 }
-.summaryRow {
-  margin: var(--space-1) 0 var(--space-1);
-  padding: var(--space-2);
-  background: var(--surface-muted);
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-.summaryRow .treeLabel {
-  color: var(--muted);
-  font-weight: 500;
-}
+.summaryRow { color: var(--muted); font-size: var(--fs-sm); }
+.summaryRow .treeLabel { color: var(--muted); font-weight: 400; }
+.treeLabel[aria-expanded="true"] { font-weight: 600; }
 .mainPanel { min-width: 0; display: flex; flex-direction: column; }
 .panelView {
   flex: 1 1 auto;
@@ -765,11 +754,13 @@ button.treeLabel:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 0 var(--space-2);
-  min-height: var(--control-lg);
+  padding: 0 var(--space-3);
+  height: var(--bar-base);
+  flex: none;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
-  overflow: auto;
+  position: relative;
+  z-index: var(--z-sticky);
 }
 .panelTabsList {
   display: inline-flex;
@@ -824,12 +815,32 @@ label {
 .formIntro + .form {
   margin-top: 0;
 }
-.runOptionsPanel {
-  max-width: var(--width-form);
+.runSplit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
-.runOptionsPanel .form {
-  margin-top: 0;
+.runSplit .iconButton.sm { min-width: 18px; width: 18px; margin-left: -4px; }
+.runSplit .iconButton:first-child:not(:disabled) { color: var(--accent); }
+.popover {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--z-modal);
+  width: 300px;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  -webkit-app-region: no-drag;
 }
+.runOptionsPanel { display: grid; gap: var(--space-2); }
+.runOptionsSeeds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.runOptionsPanel .formField > label { color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.runOptionsPanel .checkboxControl { min-height: var(--control-md); }
+.runOptionsPanel .checkboxControl label { font-weight: 400; }
+.runOptionsPanel .formActions { margin-top: var(--space-1); justify-content: flex-end; }
 .formField {
   display: flex;
   flex-direction: column;
@@ -840,7 +851,7 @@ label {
   display: block;
   color: var(--text);
   font-size: var(--fs-base);
-  font-weight: 700;
+  font-weight: 600;
   line-height: var(--lh-tight);
 }
 .checkboxControl {
@@ -887,10 +898,11 @@ label {
   display: grid;
   gap: var(--space-2);
 }
+.comparisonControlPanel .formField { gap: 2px; }
 .comparisonControlRow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: var(--space-2);
   align-items: start;
 }
 .comparisonDataRow {
@@ -901,9 +913,9 @@ label {
   padding-bottom: var(--space-1);
 }
 .comparisonControlPanel .formField > label {
-  color: var(--text);
-  font-size: var(--fs-md);
-  font-weight: 600;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
 }
 .formField.invalid input,
 .formField.invalid select,
@@ -916,13 +928,7 @@ label {
   font-size: var(--fs-xs);
   margin-top: var(--space-1);
 }
-.comparisonStatsSection {
-  margin-bottom: var(--space-3);
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
+.comparisonStatsSection { margin-bottom: var(--space-3); }
 .comparisonStatsControls {
   display: flex;
   flex-wrap: wrap;
@@ -932,8 +938,10 @@ label {
 .comparisonStatsControls label {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  white-space: nowrap;
   font-size: var(--fs-sm);
+  font-weight: 500;
 }
 .comparisonStatsControls input {
   min-width: 220px;
@@ -954,7 +962,7 @@ label {
 }
 .comparisonDetails {
   color: var(--muted);
-  margin-top: var(--space-4);
+  margin-top: var(--space-2);
 }
 .comparisonDetails summary {
   cursor: pointer;
@@ -1081,15 +1089,14 @@ label {
   text-decoration: underline;
 }
 .comparisonSectionTitle {
-  margin-bottom: var(--space-2);
-  color: var(--muted);
+  margin-bottom: var(--space-1);
+  color: var(--text);
   font-size: var(--fs-sm);
+  font-weight: 600;
 }
 .comparisonStatsTableViewport {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
 }
 .comparisonStatsTable {
   width: 100%;
@@ -1099,14 +1106,14 @@ label {
 .comparisonStatsTable th,
 .comparisonStatsTable td {
   text-align: left;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-soft);
   padding: var(--space-1) var(--space-2);
   font-size: var(--fs-md);
 }
 .comparisonStatsTable th {
   color: var(--muted);
-  background: var(--surface-muted);
-  font-weight: 650;
+  font-weight: 500;
+  border-bottom-color: var(--line-strong);
 }
 .comparisonStatsTable th:not(:first-child),
 .comparisonStatsTable td:not(:first-child) {
@@ -1154,9 +1161,9 @@ fieldset.toggleGroup > legend.srOnly {
 }
 .toggleGroup button.active,
 .toggleGroup button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-weight: 650;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-weight: 600;
 }
 .sourceFileSelect {
   width: min(var(--width-source-select), 100%);
@@ -1164,7 +1171,7 @@ fieldset.toggleGroup > legend.srOnly {
 }
 .codeBlock {
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   margin-bottom: var(--space-4);
   overflow: hidden;
   background: var(--surface);

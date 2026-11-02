@@ -127,7 +127,7 @@ export default [
     },
   },
   {
-    files: ['packages/web-interface/src/client/**/*.{ts,tsx}'],
+    files: ['packages/standalone/src/renderer/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -135,7 +135,8 @@ export default [
           patterns: [
             {
               group: ['@pahcer/core/domain/**', '@pahcer/node-adapters/**'],
-              message: 'Web client must depend on application DTOs, not domain or adapters.',
+              message:
+                'Standalone renderer must depend on application DTOs, not domain or adapters.',
             },
           ],
         },

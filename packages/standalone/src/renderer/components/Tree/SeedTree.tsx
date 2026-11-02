@@ -12,6 +12,7 @@ type SeedTreeProps = {
   openSeed: number | null;
   executions: TreeSeedExecution[];
   selectedExecutionIds: string[];
+  selectedCase: { executionId: string; seed: number } | null;
   onOpenSeed: (seed: number) => void;
   onToggleExecution: (executionId: string) => void;
   onSelectCase: (executionId: string, seed: number) => void;
@@ -32,15 +33,6 @@ export function SeedTree(props: SeedTreeProps) {
         return (
           <li className="treeGroup" key={seed.seed} aria-label={seedLabel}>
             <div className="treeRow seedRow">
-              <button
-                type="button"
-                className="disclosure"
-                onClick={() => props.onOpenSeed(seed.seed)}
-                aria-label={`${seedLabel} を${isOpen ? '閉じる' : '開く'}`}
-                aria-expanded={isOpen}
-              >
-                {isOpen ? '▼' : '▶'}
-              </button>
               <IconHash color="muted" />
               <button
                 type="button"
@@ -64,17 +56,23 @@ export function SeedTree(props: SeedTreeProps) {
                   return (
                     <li key={execution.execution.id} aria-label={rowLabel}>
                       <div
-                        className={seedExecutionClassName(execution)}
+                        className={seedExecutionClassName(
+                          execution,
+                          props.selectedCase?.executionId === execution.execution.id &&
+                            props.selectedCase.seed === seed.seed,
+                        )}
                         title={execution.testCase.errorMessage || undefined}
                       >
-                        <input
-                          type="checkbox"
-                          className="treeCheckbox"
-                          checked={props.selectedExecutionIds.includes(execution.execution.id)}
-                          onChange={() => props.onToggleExecution(execution.execution.id)}
-                          aria-label={`${execution.execution.shortTitle} を比較対象にする`}
-                        />
-                        {seedExecutionIcon(execution)}
+                        <span className="leadSlot">
+                          <input
+                            type="checkbox"
+                            className="treeCheckbox"
+                            checked={props.selectedExecutionIds.includes(execution.execution.id)}
+                            onChange={() => props.onToggleExecution(execution.execution.id)}
+                            aria-label={`${execution.execution.shortTitle} を比較対象にする`}
+                          />
+                          {seedExecutionIcon(execution)}
+                        </span>
                         <button
                           type="button"
                           className="treeLabel"
@@ -101,13 +99,14 @@ export function SeedTree(props: SeedTreeProps) {
   );
 }
 
-function seedExecutionClassName(execution: TreeSeedExecution): string {
+function seedExecutionClassName(execution: TreeSeedExecution, selected: boolean): string {
   return [
     'treeRow',
     'caseRow',
     'seedExecutionRow',
     execution.isLatest ? 'latest' : '',
     isFailedSeedExecution(execution) ? 'failed' : '',
+    selected ? 'selected' : '',
   ]
     .filter(Boolean)
     .join(' ');

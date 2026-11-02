@@ -1,0 +1,628 @@
+import { randomBytes } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import * as path from 'node:path';
+import { URL } from 'node:url';
+import { ComparisonConfig } from '@pahcer/core/application/dtos/comparisonConfig';
+import type {
+  ExecutionSortOrder,
+  SeedSortOrder,
+} from '@pahcer/core/application/dtos/pahcerUIState';
+import type { CaseFileKind } from '@pahcer/core/application/openCaseFileUseCase';
+import { PahcerRunOptions } from '@pahcer/core/domain/models/pahcerStatus';
+import { createPahcerRuntime } from '@pahcer/node-adapters/infrastructure/pahcerRuntime';
+
+export interface WorkspaceServer {
+  /** URL of the app entry point, including the one-time token that authorizes the window. */
+  url: string;
+  close(): Promise<void>;
+}
+
+export interface WorkspaceServerOptions {
+  /** Directory containing the bundled renderer (`app.js`). */
+  publicDir: string;
+}
+
+const AUTH_COOKIE = 'pahcer_ui_token';
+
+/**
+ * Serves one workspace's UI and API on a loopback port.
+ *
+ * Every request must carry the per-server random token (cookie), and the Host header must be the
+ * loopback address we bound, so other local pages cannot drive the API (CSRF / DNS rebinding).
+ */
+export async function startWorkspaceServer(
+  workspaceRoot: string,
+  options: WorkspaceServerOptions,
+): Promise<WorkspaceServer> {
+  const token = randomBytes(32).toString('hex');
+  const useCases = createPahcerRuntime(workspaceRoot);
+  const workspaceName = path.basename(workspaceRoot);
+  let allowedHost = '';
+
+  const server = createServer(async (request, response) => {
+    try {
+      if (request.headers.host !== allowedHost) {
+        sendJson(response, { error: 'Forbidden' }, 403);
+        return;
+      }
+      const requestUrl = new URL(request.url || '/', `http://${allowedHost}`);
+
+      if (requestUrl.searchParams.get('token') === token) {
+        requestUrl.searchParams.delete('token');
+        response.writeHead(302, {
+          'set-cookie': `${AUTH_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/`,
+          location: `${requestUrl.pathname}${requestUrl.search}`,
+          'cache-control': 'no-store',
+        });
+        response.end();
+        return;
+      }
+      if (!hasAuthCookie(request, token)) {
+        sendJson(response, { error: 'Forbidden' }, 403);
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/') {
+        sendHtml(response);
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/app.js') {
+        await sendClientScript(response, options.publicDir);
+        return;
+      }
+
+      if (request.method === 'GET' && isWebDocumentPath(requestUrl.pathname)) {
+        sendHtml(response);
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/health') {
+        sendJson(response, { ok: true, pid: process.pid, workspaceRoot });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/status') {
+        sendJson(response, {
+          status: await useCases.status.check(),
+          defaultProjectName: await useCases.initialize.getDefaultProjectName(),
+          preferences: await useCases.appConfig.preferences(),
+          workspaceRoot,
+        });
+        return;
+      }
+
+      if (request.method === 'PATCH' && requestUrl.pathname === '/api/preferences') {
+        sendJson(response, await useCases.appConfig.updatePreferences(await readObject(request)));
+        return;
+      }
+
+      if (request.method === 'POST' && requestUrl.pathname === '/api/initialize') {
+        const body = await readObject(request);
+        await useCases.initialize.handle({
+          problemName: stringOrDefault(body.problemName, workspaceName),
+          objective: body.objective === 'min' ? 'min' : 'max',
+          language: toLanguage(body.language),
+          isInteractive: body.isInteractive === true,
+          testerUrl: stringOrDefault(body.testerUrl, ''),
+          confirmToUseDetected: async () => body.useDetectedInteractive === true,
+        });
+        sendJson(response, { ok: true });
+        return;
+      }
+
+      if (request.method === 'POST' && requestUrl.pathname === '/api/run') {
+        const body = await readObject(request);
+        const result = await useCases.run.handle({
+          options: new PahcerRunOptions(
+            optionalNumber(body.startSeed),
+            optionalNumber(body.endSeed),
+            body.freezeBestScores === true,
+          ),
+          confirmGitIntegration: async () => body.enableGitIntegration === true,
+        });
+        sendJson(response, result);
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/tree') {
+        const treeData = await useCases.tree.load();
+        sendJson(response, {
+          ...treeData,
+          bestScores: Object.fromEntries(treeData.bestScores),
+        });
+        return;
+      }
+
+      const executionCasesMatch = requestUrl.pathname.match(/^\/api\/executions\/([^/]+)\/cases$/);
+      if (request.method === 'GET' && executionCasesMatch) {
+        const treeData = await useCases.tree.load();
+        const sortOrder = toExecutionSortOrder(requestUrl.searchParams.get('sort'));
+        sendJson(
+          response,
+          (await useCases.tree.loadCasesForExecution(
+            treeData,
+            decodeURIComponent(executionCasesMatch[1]),
+            sortOrder,
+          )) ?? null,
+        );
+        return;
+      }
+
+      const commentMatch = requestUrl.pathname.match(/^\/api\/executions\/([^/]+)\/comment$/);
+      if (request.method === 'POST' && commentMatch) {
+        const body = await readObject(request);
+        const ok = await useCases.updateComment.update(
+          decodeURIComponent(commentMatch[1]),
+          stringOrDefault(body.comment, ''),
+        );
+        sendJson(response, { ok }, ok ? 200 : 404);
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/seeds') {
+        const treeData = await useCases.tree.load();
+        sendJson(response, useCases.tree.loadSeeds(treeData));
+        return;
+      }
+
+      const seedExecutionsMatch = requestUrl.pathname.match(/^\/api\/seeds\/(\d+)\/executions$/);
+      if (request.method === 'GET' && seedExecutionsMatch) {
+        const treeData = await useCases.tree.load();
+        const sortOrder = toSeedSortOrder(requestUrl.searchParams.get('sort'));
+        sendJson(
+          response,
+          await useCases.tree.loadExecutionsForSeed(
+            treeData,
+            Number(seedExecutionsMatch[1]),
+            sortOrder,
+          ),
+        );
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/comparison') {
+        sendJson(response, await useCases.comparison.load(readExecutionIds(requestUrl)));
+        return;
+      }
+
+      if (request.method === 'POST' && requestUrl.pathname === '/api/comparison/config') {
+        await useCases.comparison.saveConfig(toComparisonConfig(await readJson(request)));
+        sendJson(response, { ok: true });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/case-file') {
+        const resolvedPath = useCases.openCaseFile.resolvePath({
+          kind: toCaseFileKind(requestUrl.searchParams.get('kind')),
+          executionId: optionalString(requestUrl.searchParams.get('executionId')),
+          seed: Number(requestUrl.searchParams.get('seed')),
+        });
+        if (!resolvedPath) {
+          sendJson(response, { error: 'ファイルを特定できませんでした' }, 400);
+          return;
+        }
+        sendJson(response, {
+          path: resolvedPath,
+          content: await readTextIfExists(resolvedPath),
+        });
+        return;
+      }
+
+      const sourcePrepareMatch = requestUrl.pathname.match(/^\/api\/source\/([^/]+)\/prepare$/);
+      if (request.method === 'GET' && sourcePrepareMatch) {
+        sendJson(
+          response,
+          await useCases.copySource.prepare(decodeURIComponent(sourcePrepareMatch[1])),
+        );
+        return;
+      }
+
+      const sourceContentMatch = requestUrl.pathname.match(/^\/api\/source\/([^/]+)\/content$/);
+      if (request.method === 'GET' && sourceContentMatch) {
+        const executionId = decodeURIComponent(sourceContentMatch[1]);
+        const file = requestUrl.searchParams.get('file') || '';
+        sendJson(response, {
+          file,
+          content: (await useCases.copySource.loadContent(executionId, file)) ?? '',
+        });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/diff') {
+        const executionIds = readExecutionIds(requestUrl);
+        const result = await useCases.diff.loadDiffFiles(executionIds);
+        if (result.status !== 'shown') {
+          sendJson(response, result);
+          return;
+        }
+        sendJson(response, { status: 'shown', files: result.files });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/visualizer/status') {
+        sendJson(response, { htmlFileName: await useCases.visualizer.getCachedHtmlFileName() });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/visualizer/data') {
+        const seed = Number(requestUrl.searchParams.get('seed'));
+        const executionId = requestUrl.searchParams.get('executionId') || '';
+        if (!Number.isInteger(seed) || seed < 0 || !executionId) {
+          sendJson(response, { error: 'A valid seed and execution id are required.' }, 400);
+          return;
+        }
+        sendJson(response, {
+          seed,
+          executionId,
+          ...(await useCases.visualizer.loadCaseData(seed, executionId)),
+        });
+        return;
+      }
+
+      if (request.method === 'POST' && requestUrl.pathname === '/api/visualizer/download') {
+        const body = await readObject(request);
+        sendJson(response, {
+          htmlFileName: await useCases.visualizer.download(stringOrDefault(body.url, '')),
+        });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/api/visualizer/frame') {
+        const seed = Number(requestUrl.searchParams.get('seed'));
+        const executionId = requestUrl.searchParams.get('executionId') || '';
+        const htmlFileName =
+          requestUrl.searchParams.get('htmlFileName') ||
+          (await useCases.visualizer.getCachedHtmlFileName());
+        if (!htmlFileName) {
+          sendJson(response, { error: 'ビジュアライザ HTML がありません' }, 404);
+          return;
+        }
+        const caseData = await useCases.visualizer.loadCaseData(seed, executionId);
+        const preferences = await useCases.appConfig.preferences();
+        const html = injectVisualizerData(
+          await rewriteVisualizerResourcePaths(await useCases.visualizer.readHtml(htmlFileName)),
+          seed,
+          caseData.input,
+          caseData.output,
+          preferences.visualizerZoomLevel,
+        );
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        response.end(html);
+        return;
+      }
+
+      const visualizerResourceMatch = requestUrl.pathname.match(/^\/visualizer-resource\/([^/]+)$/);
+      if (request.method === 'GET' && visualizerResourceMatch) {
+        const fileName = decodeURIComponent(visualizerResourceMatch[1]);
+        if (!(await useCases.visualizer.resourceExists(fileName))) {
+          sendJson(response, { error: 'Not found' }, 404);
+          return;
+        }
+        response.writeHead(200, {
+          'content-type': visualizerResourceContentType(fileName),
+          'cache-control': 'no-store',
+        });
+        response.end(await fs.readFile(useCases.visualizer.getResourcePath(fileName)));
+        return;
+      }
+
+      sendJson(response, { error: 'Not found' }, 404);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      sendJson(response, { error: message }, 500);
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('Pahcer UIサーバーのlisten先を取得できませんでした');
+  }
+  allowedHost = `127.0.0.1:${address.port}`;
+
+  return {
+    url: `http://${allowedHost}/?token=${token}`,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeAllConnections();
+      }),
+  };
+}
+
+function hasAuthCookie(request: IncomingMessage, token: string): boolean {
+  return (request.headers.cookie ?? '')
+    .split(';')
+    .some((cookie) => cookie.trim() === `${AUTH_COOKIE}=${token}`);
+}
+
+function isErrnoCode(error: unknown, code: string): boolean {
+  return error instanceof Error && (error as NodeJS.ErrnoException).code === code;
+}
+
+function sendHtml(response: ServerResponse): void {
+  response.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  response.end(`<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pahcer UI</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>`);
+}
+
+function isWebDocumentPath(pathname: string): boolean {
+  return /^\/(?:executions|comparison|diff)(?:\/|$)/.test(pathname);
+}
+
+async function sendClientScript(response: ServerResponse, publicDir: string): Promise<void> {
+  response.writeHead(200, {
+    'content-type': 'text/javascript; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  response.end(await fs.readFile(path.join(publicDir, 'app.js'), 'utf-8'));
+}
+
+function sendJson(response: ServerResponse, data: unknown, status = 200): void {
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  response.end(JSON.stringify(data));
+}
+
+function visualizerResourceContentType(fileName: string): string {
+  switch (path.extname(fileName).toLowerCase()) {
+    case '.wasm':
+      return 'application/wasm';
+    case '.js':
+    case '.mjs':
+      return 'text/javascript; charset=utf-8';
+    case '.css':
+      return 'text/css; charset=utf-8';
+    case '.html':
+      return 'text/html; charset=utf-8';
+    case '.json':
+      return 'application/json; charset=utf-8';
+    case '.svg':
+      return 'image/svg+xml';
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.gif':
+      return 'image/gif';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const body = Buffer.concat(chunks).toString('utf-8');
+  return body ? JSON.parse(body) : {};
+}
+
+async function readObject(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const value = await readJson(request);
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * ファイル内容を読み込む。まだ存在しない場合のみ空文字列を返し、
+ * それ以外の読み込み失敗はそのまま投げてリクエストのエラーとして表面化させる。
+ */
+async function readTextIfExists(filePath: string): Promise<string> {
+  try {
+    return await fs.readFile(filePath, 'utf-8');
+  } catch (error) {
+    if (!isErrnoCode(error, 'ENOENT')) {
+      throw error;
+    }
+    return '';
+  }
+}
+
+function readExecutionIds(requestUrl: URL): string[] {
+  return (requestUrl.searchParams.get('executionIds') || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+function toComparisonConfig(value: unknown): ComparisonConfig {
+  if (!value || typeof value !== 'object') {
+    return new ComparisonConfig();
+  }
+  const input = value as Partial<Record<keyof ComparisonConfig, unknown>>;
+  return new ComparisonConfig(
+    stringOrDefault(input.featureString, 'N M K'),
+    stringOrDefault(input.xAxis, 'seed'),
+    stringOrDefault(input.yAxis, 'avg(absScore)'),
+    input.chartType === 'scatter' ? 'scatter' : 'line',
+    booleanOrDefault(input.skipFailed, true),
+    stringOrDefault(input.filter, ''),
+    stringOrDefault(input.bestRankingInclude, ''),
+    stringOrDefault(input.bestRankingExclude, ''),
+  );
+}
+
+function booleanOrDefault(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function toLanguage(value: unknown): 'rust' | 'cpp' | 'python' | 'go' {
+  return value === 'cpp' || value === 'python' || value === 'go' ? value : 'rust';
+}
+
+function toCaseFileKind(value: unknown): CaseFileKind {
+  return value === 'output' || value === 'error' ? value : 'input';
+}
+
+function toExecutionSortOrder(value: unknown): ExecutionSortOrder {
+  return value === 'seedDesc' ||
+    value === 'relativeScoreAsc' ||
+    value === 'relativeScoreDesc' ||
+    value === 'absoluteScoreAsc' ||
+    value === 'absoluteScoreDesc'
+    ? value
+    : 'seedAsc';
+}
+
+function toSeedSortOrder(value: unknown): SeedSortOrder {
+  return value === 'executionDesc' || value === 'absoluteScoreAsc' || value === 'absoluteScoreDesc'
+    ? value
+    : 'executionAsc';
+}
+
+function stringOrDefault(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function rewriteVisualizerResourcePaths(html: string): string {
+  return html
+    .replace(/src=["']\.\/([^"']+)["']/g, (_match, fileName: string) => {
+      return `src="/visualizer-resource/${encodeURIComponent(fileName)}"`;
+    })
+    .replace(/src=["']\/\/img\.atcoder\.jp\/[^"']*\/([^"'/]+)["']/g, (_match, fileName: string) => {
+      return `src="/visualizer-resource/${encodeURIComponent(fileName)}"`;
+    })
+    .replace(/from\s+["']\.\/([^"']+\.js)["']/g, (_match, fileName: string) => {
+      return `from "/visualizer-resource/${encodeURIComponent(fileName)}"`;
+    });
+}
+
+function injectVisualizerData(
+  html: string,
+  seed: number,
+  input: string,
+  output: string,
+  initialZoomLevel: number,
+): string {
+  const injection = `<script>
+window.PAHCER_SEED = ${JSON.stringify(seed)};
+window.PAHCER_INPUT = ${JSON.stringify(input)};
+window.PAHCER_OUTPUT = ${JSON.stringify(output)};
+function updateTestCaseData(nextSeed, nextInput, nextOutput) {
+  window.PAHCER_SEED = nextSeed;
+  window.PAHCER_INPUT = nextInput;
+  window.PAHCER_OUTPUT = nextOutput;
+  const seedInput = document.getElementById('seed');
+  const inputTextarea = document.getElementById('input');
+  const outputTextarea = document.getElementById('output');
+  if (seedInput) {
+    seedInput.value = String(nextSeed);
+    seedInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (inputTextarea) {
+    inputTextarea.value = nextInput || '';
+    inputTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (outputTextarea) {
+    outputTextarea.value = nextOutput || '';
+    outputTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+async function loadTestCaseData(message) {
+  const query = new URLSearchParams({
+    seed: String(message.seed),
+    executionId: message.executionId
+  });
+  const response = await fetch('/api/visualizer/data?' + query.toString());
+  if (!response.ok) {
+    throw new Error('Failed to load visualizer case data');
+  }
+  const data = await response.json();
+  updateTestCaseData(data.seed, data.input, data.output);
+}
+window.addEventListener('message', (event) => {
+  if (event.source !== window.parent || event.data?.type !== 'pahcer:updateTestCase') {
+    return;
+  }
+  void loadTestCaseData(event.data).catch((error) => {
+    console.error('[pahcer] Failed to update the visualizer test case', error);
+  });
+});
+window.addEventListener('DOMContentLoaded', () => {
+  updateTestCaseData(window.PAHCER_SEED, window.PAHCER_INPUT, window.PAHCER_OUTPUT);
+  let zoomLevel = ${JSON.stringify(initialZoomLevel)};
+  const controls = document.createElement('div');
+  controls.id = 'pahcer-zoom-controls';
+  controls.style.cssText = 'position:fixed;top:10px;right:10px;z-index:10000;background:rgba(30,30,30,.85);color:white;padding:6px;border-radius:4px;font-family:sans-serif;display:flex;gap:4px;align-items:center;box-sizing:border-box';
+  const display = document.createElement('span');
+  display.style.cssText = 'min-width:44px;text-align:center;font-size:12px;box-sizing:border-box';
+  const contentWrapper = document.createElement('div');
+  contentWrapper.id = 'pahcer-content-wrapper';
+  contentWrapper.style.transformOrigin = 'top left';
+  const apply = () => {
+    contentWrapper.style.transform = 'scale(' + zoomLevel + ')';
+    contentWrapper.style.width = (100 / zoomLevel) + '%';
+    display.textContent = Math.round(zoomLevel * 100) + '%';
+    fetch('/api/preferences', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ visualizerZoomLevel: zoomLevel })
+    }).catch((error) => {
+      console.error('[pahcer] Failed to save the visualizer zoom level', error);
+    });
+  };
+  for (const item of [['-', -0.1], ['+', 0.1], ['↺', 0]]) {
+    const button = document.createElement('button');
+    button.textContent = item[0];
+    button.style.cssText = 'height:24px;border:0;border-radius:3px;background:#4d4d4d;color:white;padding:2px 8px';
+    button.onclick = () => {
+      zoomLevel = item[1] === 0 ? 1 : Math.min(3, Math.max(0.5, zoomLevel + item[1]));
+      apply();
+    };
+    controls.appendChild(button);
+    if (item[0] === '-') controls.appendChild(display);
+  }
+  document.body.appendChild(controls);
+  for (const child of Array.from(document.body.children)) {
+    if (child !== controls) {
+      contentWrapper.appendChild(child);
+    }
+  }
+  document.body.insertBefore(contentWrapper, controls);
+  apply();
+});
+</script>`;
+  if (html.includes('</head>')) {
+    return html.replace('</head>', `${injection}</head>`);
+  }
+  if (html.includes('<body>')) {
+    return html.replace('<body>', `<body>${injection}`);
+  }
+  return injection + html;
+}

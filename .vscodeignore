@@ -26,7 +26,7 @@
 #     via vscode.Uri.joinPath(extensionUri, 'dist', '<name>.js')
 # Everything else under dist/ is deliberately left out:
 #   - dist/pahcer-ui.js  standalone CLI (npm "bin", unused by the extension)
-#   - dist/web/**        standalone web interface server + client
+#   - dist/standalone/** standalone Electron app (main process + renderer)
 #   - dist/test/**       compiled test bundles
 # All dependencies (react, react-dom, react-chartjs-2, chart.js, dayjs, zod)
 # are inlined by esbuild, so `vsce package --no-dependencies` is correct.

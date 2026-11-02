@@ -21,12 +21,11 @@ import {
   type ToastVariant,
 } from './components/common/ToastContainer';
 import { SideBar } from './components/Layout/SideBar';
-import { TopBar } from './components/Layout/TopBar';
+import { TitleBar, ToolbarActions } from './components/Layout/TopBar';
 import { CasePanel } from './components/Panels/CasePanel';
 import { ComparisonPanel } from './components/Panels/ComparisonPanel';
 import { DiffPanel } from './components/Panels/DiffPanel';
 import { InitializationPanel } from './components/Panels/InitializationPanel';
-import { RunOptionsPanel } from './components/Panels/RunOptionsPanel';
 import { SourcePanel } from './components/Panels/SourcePanel';
 import { VisualizerPanel } from './components/Panels/Visualizer/VisualizerPanel';
 import { VisualizerUrlModal } from './components/Panels/Visualizer/VisualizerUrlModal';
@@ -130,7 +129,6 @@ export function App() {
   const [visualizerDownloading, setVisualizerDownloading] = useState(false);
   const [pendingVisualizerRequest, setPendingVisualizerRequest] =
     useState<VisualizerRequest | null>(null);
-  const [runOptionsModalOpen, setRunOptionsModalOpen] = useState(false);
   const [activePanel, setActivePanel] = useState<Panel>('comparison');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -264,6 +262,17 @@ export function App() {
     return requestId;
   }
 
+  // 自動更新で同じ内容が返ってきたときは state を置き換えず、再描画（ちらつき）を避ける。
+  const lastLoadedRef = useRef(new Map<string, string>());
+  const changed = useCallback((key: string, value: unknown): boolean => {
+    const serialized = JSON.stringify(value);
+    if (lastLoadedRef.current.get(key) === serialized) {
+      return false;
+    }
+    lastLoadedRef.current.set(key, serialized);
+    return true;
+  }, []);
+
   const reload = useCallback(
     async (options: { silent?: boolean } = {}) => {
       if (!options.silent) {
@@ -274,10 +283,14 @@ export function App() {
       }
       try {
         const nextStatus = await fetchJson<StatusResponse>('/api/status');
-        setStatus(nextStatus);
-        setPreferences(nextStatus.preferences);
+        if (changed('status', nextStatus)) {
+          setStatus(nextStatus);
+          setPreferences(nextStatus.preferences);
+        }
 
         if (nextStatus.status !== 'ready') {
+          lastLoadedRef.current.delete('tree');
+          lastLoadedRef.current.delete('seeds');
           setTreeData(null);
           setSeeds([]);
           setComparison(null);
@@ -285,12 +298,17 @@ export function App() {
         }
 
         const data = await fetchJson<TreeData>('/api/tree');
-        setTreeData(data);
-        setSelectedExecutionIds((current) =>
-          current.filter((id) => data.executions.some((execution) => execution.id === id)),
-        );
+        if (changed('tree', data)) {
+          setTreeData(data);
+          setSelectedExecutionIds((current) =>
+            current.filter((id) => data.executions.some((execution) => execution.id === id)),
+          );
+        }
         if (nextStatus.preferences.groupingMode === 'bySeed') {
-          setSeeds(await fetchJson<TreeSeedStats[]>('/api/seeds'));
+          const nextSeeds = await fetchJson<TreeSeedStats[]>('/api/seeds');
+          if (changed('seeds', nextSeeds)) {
+            setSeeds(nextSeeds);
+          }
         }
       } catch (caught) {
         // 自動更新の失敗も握りつぶさずに報告する（同一メッセージのトーストは
@@ -302,7 +320,7 @@ export function App() {
         }
       }
     },
-    [reportError],
+    [reportError, changed],
   );
 
   useEffect(() => {
@@ -966,6 +984,27 @@ export function App() {
     }
   }
 
+  const shortcutActionsRef = useRef({ run: () => {}, reload: () => {} });
+  shortcutActionsRef.current = {
+    run: () => void runPahcer({ freezeBestScores: false }),
+    reload: () => void reload(),
+  };
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!event.metaKey || event.key.toLowerCase() !== 'r') {
+        return;
+      }
+      event.preventDefault();
+      if (event.shiftKey) {
+        shortcutActionsRef.current.reload();
+      } else if (status?.status === 'ready') {
+        shortcutActionsRef.current.run();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [status?.status]);
+
   useEffect(() => {
     if (getPanelDisabledReason(activePanel) !== undefined) {
       setActivePanel('comparison');
@@ -1080,14 +1119,8 @@ export function App() {
   return (
     <main data-last-error={error ? 'present' : undefined}>
       <style>{globalStyles}</style>
-      <TopBar
-        status={status?.status}
-        workspaceRoot={status?.workspaceRoot ?? ''}
-        onRun={() => void runPahcer({ freezeBestScores: false })}
-        onOpenRunOptions={() => setRunOptionsModalOpen(true)}
-        onReload={() => void reload()}
-      />
 
+      {status?.status !== 'ready' && <div className="titleDrag" aria-hidden="true" />}
       {loading && <div className="globalLoading" role="progressbar" aria-label="処理中" />}
       <ToastContainer toasts={toasts} onClose={dismissToast} />
       <VisualizerUrlModal
@@ -1096,20 +1129,6 @@ export function App() {
         onSubmit={(url) => downloadVisualizer(url)}
         downloading={visualizerDownloading}
       />
-      <Modal
-        open={runOptionsModalOpen}
-        onClose={() => setRunOptionsModalOpen(false)}
-        title="詳細実行オプション"
-      >
-        <RunOptionsPanel
-          onRun={(options) => {
-            setRunOptionsModalOpen(false);
-            void runPahcer(options);
-          }}
-          onCancel={() => setRunOptionsModalOpen(false)}
-        />
-      </Modal>
-
       {status?.status === 'notInstalled' && (
         <NotInstalledWelcome workspaceRoot={status.workspaceRoot} />
       )}
@@ -1135,6 +1154,7 @@ export function App() {
       {status?.status === 'ready' && treeData && preferences && (
         <section className="workbench">
           <SideBar
+            header={<TitleBar workspaceRoot={status.workspaceRoot} />}
             mode={mode}
             preferences={preferences}
             onUpdatePreferences={(next) => void updatePreferences(next)}
@@ -1145,6 +1165,7 @@ export function App() {
                 openExecutionId={openExecutionId}
                 cases={executionCases}
                 selectedExecutionIds={selectedExecutionIds}
+                selectedCase={selectedCase}
                 onToggleExecution={toggleSelectedExecution}
                 onOpenExecution={(executionId) => void openExecution(executionId)}
                 onMissingOutput={showResultsNotFoundError}
@@ -1161,6 +1182,7 @@ export function App() {
                 openSeed={openSeed}
                 executions={seedExecutions}
                 selectedExecutionIds={selectedExecutionIds}
+                selectedCase={selectedCase}
                 onOpenSeed={(seed) => void openSeedExecutions(seed)}
                 onToggleExecution={toggleSelectedExecution}
                 onMissingOutput={showResultsNotFoundError}
@@ -1203,7 +1225,14 @@ export function App() {
                   );
                 })}
               </div>
-              <div className="panelTabsActions">{renderPanelTabsActions()}</div>
+              <div className="panelTabsActions">
+                {renderPanelTabsActions()}
+                <ToolbarActions
+                  status={status?.status}
+                  onRun={(options) => void runPahcer(options)}
+                  onReload={() => void reload()}
+                />
+              </div>
             </nav>
 
             {activePanel === 'comparison' && (

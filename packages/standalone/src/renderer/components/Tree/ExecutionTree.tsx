@@ -18,6 +18,7 @@ type ExecutionTreeProps = {
   openExecutionId: string | null;
   cases: TreeExecutionCases | null;
   selectedExecutionIds: string[];
+  selectedCase: { executionId: string; seed: number } | null;
   onToggleExecution: (executionId: string) => void;
   onOpenExecution: (executionId: string) => void;
   onSelectCase: (executionId: string, seed: number) => void;
@@ -92,25 +93,17 @@ export function ExecutionTree(props: ExecutionTreeProps) {
               key={stats.execution.id}
               aria-label={rowLabel}
             >
-              {hasCommitHash && <span className="commitGraphDot" aria-hidden="true" />}
               <div className="treeRow executionRow">
-                <button
-                  type="button"
-                  className="disclosure"
-                  onClick={() => props.onOpenExecution(stats.execution.id)}
-                  aria-label={`${rowLabel} を${isOpen ? '閉じる' : '開く'}`}
-                  aria-expanded={isOpen}
-                >
-                  {isOpen ? '▼' : '▶'}
-                </button>
-                <input
-                  type="checkbox"
-                  className="treeCheckbox"
-                  checked={props.selectedExecutionIds.includes(stats.execution.id)}
-                  onChange={() => props.onToggleExecution(stats.execution.id)}
-                  aria-label={`${stats.execution.shortTitle} を比較対象にする`}
-                />
-                {executionIcon(stats)}
+                <span className="leadSlot">
+                  <input
+                    type="checkbox"
+                    className="treeCheckbox"
+                    checked={props.selectedExecutionIds.includes(stats.execution.id)}
+                    onChange={() => props.onToggleExecution(stats.execution.id)}
+                    aria-label={`${stats.execution.shortTitle} を比較対象にする`}
+                  />
+                  {executionIcon(stats)}
+                </span>
                 <button
                   type="button"
                   className="treeLabel"
@@ -143,6 +136,10 @@ export function ExecutionTree(props: ExecutionTreeProps) {
                       key={`${testCase.executionId}:${testCase.seed}`}
                       testCase={testCase}
                       relativeScore={relativeScore}
+                      selected={
+                        props.selectedCase?.executionId === testCase.executionId &&
+                        props.selectedCase.seed === testCase.seed
+                      }
                       onSelect={() => props.onSelectCase(testCase.executionId, testCase.seed)}
                       onMissingOutput={() => props.onMissingOutput(testCase.seed)}
                     />
@@ -212,7 +209,11 @@ function executionStatusKind(stats: TreeExecutionStats): ExecutionStatusKind {
 
 function executionIcon(stats: TreeExecutionStats) {
   if (stats.execution.commitHash) {
-    return <span className="executionStatusIcon" aria-hidden="true" />;
+    return (
+      <span className="executionStatusIcon" aria-hidden="true">
+        <span className="commitDot" />
+      </span>
+    );
   }
 
   if (stats.waSeeds.length === 0) {

@@ -6,6 +6,7 @@ import { IconCheck, IconCross, IconQuestion } from './icons';
 type CaseRowProps = {
   testCase: TreeTestCase;
   relativeScore: number;
+  selected: boolean;
   onSelect: () => void;
   onMissingOutput: () => void;
 };
@@ -21,7 +22,8 @@ export function CaseRow(props: CaseRowProps) {
     <li aria-label={`${rowLabel} - ${executionTime}`}>
       <button
         type="button"
-        className={failed ? 'treeRow caseRow failed' : 'treeRow caseRow'}
+        className={rowClassName(failed, props.selected)}
+        aria-current={props.selected ? 'true' : undefined}
         onClick={props.testCase.foundOutput ? props.onSelect : props.onMissingOutput}
         title={props.testCase.errorMessage || undefined}
         aria-label={`${rowLabel} - ${executionTime}`}
@@ -32,6 +34,12 @@ export function CaseRow(props: CaseRowProps) {
       </button>
     </li>
   );
+}
+
+function rowClassName(failed: boolean, selected: boolean): string {
+  return ['treeRow', 'caseRow', failed ? 'failed' : '', selected ? 'selected' : '']
+    .filter(Boolean)
+    .join(' ');
 }
 
 function caseIcon(testCase: TreeTestCase) {

@@ -24,9 +24,10 @@ var handler Handler
 
 // Run starts the Cocoa app and never returns: quitting exits the process after
 // h.WillTerminate. Call it on the main thread (runtime.LockOSThread in init).
-func Run(h Handler) {
+// icon is a PNG for the Dock: a bare executable has no bundle to carry one.
+func Run(h Handler, icon []byte) {
 	handler = h
-	C.puiRun()
+	C.puiRun(unsafe.Pointer(&icon[0]), C.int(len(icon)))
 }
 
 // OpenWindow opens a window on url. Its frame is remembered under frameName.

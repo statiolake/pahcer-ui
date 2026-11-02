@@ -213,13 +213,15 @@ static void installMenu(void) {
 	NSApp.mainMenu = bar;
 }
 
-void puiRun(void) {
+void puiRun(const void *icon, int iconLength) {
 	@autoreleasepool {
 		[NSApplication sharedApplication];
 		NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
 		delegate = [[PUIDelegate alloc] init];
 		NSApp.delegate = delegate;
 		installMenu();
+		NSImage *image = [[[NSImage alloc] initWithData:[NSData dataWithBytes:icon length:iconLength]] autorelease];
+		if (image) NSApp.applicationIconImage = image;
 	}
 	[NSApp run];
 }

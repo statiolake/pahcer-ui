@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -20,6 +21,11 @@ import (
 )
 
 const residentFlag = resident.Flag
+
+// Rendered from assets/icon.svg.
+//
+//go:embed assets/icon.png
+var appIcon []byte
 
 // Cocoa must run on the main thread; this keeps the main goroutine there.
 func init() { runtime.LockOSThread() }
@@ -163,7 +169,7 @@ func runResident() error {
 	a := newApp()
 	a.host = host
 	a.onReady = func() { host.Serve(a) }
-	macapp.Run(a)
+	macapp.Run(a, appIcon)
 	return nil
 }
 
@@ -193,6 +199,6 @@ func runDebugSnapshot(directory, output, script string) error {
 			os.Exit(1)
 		}
 	}
-	macapp.Run(a)
+	macapp.Run(a, appIcon)
 	return failure
 }

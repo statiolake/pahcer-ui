@@ -260,3 +260,12 @@ export function IconChevronDown(props: IconProps) {
     </IconSvg>
   );
 }
+
+export function IconCommit(props: IconProps) {
+  return (
+    <IconSvg {...props}>
+      <circle cx="7" cy="7" r="2.3" />
+      <path d="M1.5 7h3.2M9.3 7h3.2" />
+    </IconSvg>
+  );
+}

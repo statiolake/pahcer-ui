@@ -9,13 +9,23 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
 
 import { type Focus, sameFocus } from '../focus';
 import { formatExecutionTime, formatSeed } from '../utils/format';
-import { IconCheck, IconCross, IconHash, IconQuestion, IconWarning } from './Tree/icons';
+import {
+  IconCheck,
+  IconChevronRight,
+  IconCommit,
+  IconCross,
+  IconHash,
+  IconQuestion,
+  IconWarning,
+} from './Tree/icons';
 
 type Row = {
   key: string;
   depth: number;
   icon: ReactNode;
   label: string;
+  /** The source commit this run recorded, when Git integration was on. */
+  commitHash?: string;
   description?: string;
   tooltip?: string;
   failed?: boolean;
@@ -70,7 +80,8 @@ function buildRows(props: NavigatorProps): Row[] {
         key: id,
         depth: 0,
         icon: executionIcon(stats),
-        label: `${stats.execution.titleWithHash}  ${stats.averageScore.toFixed(1)} (${stats.averageRelativeScore.toFixed(2)}%)`,
+        label: `${stats.execution.shortTitle}  ${stats.averageScore.toFixed(1)} (${stats.averageRelativeScore.toFixed(2)}%)`,
+        commitHash: stats.execution.commitHash,
         description: stats.execution.comment,
         focus: { kind: 'execution', executionId: id },
         toggle: () => props.onToggleExecution(id),
@@ -107,7 +118,8 @@ function buildRows(props: NavigatorProps): Row[] {
           key: `seed/${seed.seed}/${run.execution.id}`,
           depth: 1,
           icon: caseIcon(run.testCase),
-          label: `${run.execution.titleWithHash}  ${run.testCase.score.toLocaleString()} (${run.relativeScore.toFixed(2)}%)`,
+          label: `${run.execution.shortTitle}  ${run.testCase.score.toLocaleString()} (${run.relativeScore.toFixed(2)}%)`,
+          commitHash: run.execution.commitHash,
           description: formatExecutionTime(run.testCase.executionTime),
           tooltip: run.testCase.errorMessage || undefined,
           failed: run.testCase.score <= 0 || Boolean(run.testCase.errorMessage),
@@ -212,7 +224,6 @@ export function Navigator(props: NavigatorProps) {
             row.failed ? 'failed' : '',
             row.focus ? '' : 'inert',
           ].join(' ')}
-          style={{ paddingLeft: 8 + row.depth * 18 }}
           title={row.tooltip}
           onClick={() => {
             activate(row);
@@ -221,6 +232,10 @@ export function Navigator(props: NavigatorProps) {
           }}
           onKeyDown={undefined}
         >
+          <span className="indent" style={{ width: row.depth * 16 }} aria-hidden="true" />
+          <span className={row.expanded ? 'twisty open' : 'twisty'} aria-hidden="true">
+            {row.toggle && <IconChevronRight />}
+          </span>
           <span className="leadSlot">
             {row.compareId && (
               <input
@@ -235,6 +250,12 @@ export function Navigator(props: NavigatorProps) {
             {row.icon}
           </span>
           <span className="treeLabel">{row.label}</span>
+          {row.commitHash && (
+            <span className="commitBadge" title={`コミット ${row.commitHash}`}>
+              <IconCommit />
+              {row.commitHash.slice(0, 7)}
+            </span>
+          )}
           {row.description && <span className="description">{row.description}</span>}
         </div>
       ))}

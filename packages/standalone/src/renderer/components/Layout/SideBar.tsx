@@ -28,6 +28,8 @@ type SideBarProps = {
   preferences: WebPreferences;
   onUpdatePreferences: (next: Partial<WebPreferences>) => void;
   header: ReactNode;
+  /** Fixed at the toolbar's end, so nothing below moves when it changes. */
+  toolbarEnd: ReactNode;
   children: ReactNode;
 };
 
@@ -118,6 +120,7 @@ export function SideBar(props: SideBarProps) {
             ))}
           </select>
         </div>
+        {props.toolbarEnd}
       </div>
       {props.children}
       <div

@@ -296,8 +296,7 @@ export function App() {
               mode={mode}
               preferences={preferences}
               onUpdatePreferences={(next) => void updatePreferences(next)}
-            >
-              {compared.length > 0 && (
+              toolbarEnd={
                 <button
                   type="button"
                   className={
@@ -305,11 +304,14 @@ export function App() {
                       ? 'comparisonEntry selected'
                       : 'comparisonEntry'
                   }
+                  disabled={compared.length === 0}
+                  title="チェックした実行の比較"
                   onClick={() => setFocus({ kind: 'comparison' })}
                 >
-                  比較 <span>{compared.length} 件</span>
+                  比較 {compared.length}
                 </button>
-              )}
+              }
+            >
               <Navigator
                 mode={mode}
                 tree={tree}

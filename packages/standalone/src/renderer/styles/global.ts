@@ -768,14 +768,23 @@ button.chip:hover { background: var(--bg-hover); }
 .chip button { min-height: 0; padding: 0 2px; border: 0; background: none; color: var(--muted); }
 .sourceLayout { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 .fileList { list-style: none; margin: 0; padding: var(--space-1) 0; border-right: 1px solid var(--line); overflow: auto; }
-.fileList button { width: 100%; justify-content: flex-start; border: 0; border-radius: 0; min-height: var(--control-md); padding: 0 var(--space-3); background: none; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.fileList button { width: 100%; justify-content: flex-start; border: 0; border-radius: 0; min-height: var(--control-md); padding: 0 var(--space-3); background: none; }
 .fileList button:hover { background: var(--bg-hover); }
 .fileList button.selected { background: var(--bg-selected); }
 .sourceContent { min-width: 0; overflow: auto; padding: var(--space-3); }
 .viewBody > .codeBlock, .diffList { margin: var(--space-3); }
-.comparisonEntry { flex: none; justify-content: space-between; margin: 0 var(--space-2) var(--space-1); min-height: var(--control-md); border-radius: var(--radius-md); background: var(--surface-muted); font-weight: 600; }
-.comparisonEntry span { color: var(--muted); font-weight: 400; }
-.comparisonEntry.selected { background: var(--bg-selected); border-color: transparent; }
+.comparisonEntry { flex: none; min-width: 64px; min-height: var(--control-base); padding: 0 var(--space-2); font-variant-numeric: tabular-nums; }
+.comparisonEntry.selected { background: var(--bg-selected); border-color: var(--accent-line); }
+.caseResult { min-width: 220px; text-align: right; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.caseResult.danger { color: var(--danger-text); }
+.treeRow { gap: 4px; padding-left: 4px; }
+/* One guide per ancestor, under the middle of its twisty (VS Code's indent guides). */
+.treeRow .indent { flex: none; align-self: stretch; margin-right: -4px; background-image: repeating-linear-gradient(to right, transparent 0 7.5px, var(--line-strong) 7.5px 8.5px, transparent 8.5px 16px); }
+.twisty { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); }
+.twisty svg { width: 12px; height: 12px; transition: transform 100ms; }
+.twisty.open svg { transform: rotate(90deg); }
+.commitBadge { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.commitBadge svg { width: 12px; height: 12px; }
 .tree:focus { outline: none; }
 .tree:focus .treeRow.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .treeRow { cursor: default; }

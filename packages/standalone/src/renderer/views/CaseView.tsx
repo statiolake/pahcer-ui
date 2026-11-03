@@ -38,37 +38,34 @@ export function CaseView(props: CaseViewProps) {
     cases.state === 'ready'
       ? cases.data?.cases.find((c) => c.testCase.seed === props.seed)
       : undefined;
-  const execution = cases.state === 'ready' ? cases.data?.executionStats.execution : undefined;
 
-  const title = (
-    <>
-      <strong>Seed {formatSeed(props.seed)}</strong>
-      {execution && <span className="viewSubtitle">{execution.shortTitle}</span>}
-      {entry && (
-        <span className={entry.testCase.score > 0 ? 'viewSubtitle' : 'viewSubtitle danger'}>
-          {entry.testCase.score.toLocaleString()} ({entry.relativeScore.toFixed(2)}%) ·{' '}
-          {formatExecutionTime(entry.testCase.executionTime)}
-        </span>
-      )}
-    </>
+  // Fixed width and right-aligned, so loading it moves nothing.
+  const result = (
+    <span className={entry && entry.testCase.score <= 0 ? 'caseResult danger' : 'caseResult'}>
+      {entry
+        ? `${entry.testCase.score.toLocaleString()} (${entry.relativeScore.toFixed(2)}%) · ${formatExecutionTime(entry.testCase.executionTime)}`
+        : ''}
+    </span>
   );
 
   return (
     <ViewFrame
-      title={title}
+      title={<strong>Seed {formatSeed(props.seed)}</strong>}
       tabs={TABS}
       activeTab={props.tab}
       onTab={props.onTab}
       actions={
-        props.tab === 'visualizer' && (
+        <>
+          {result}
           <IconButton
             icon={<IconExternal />}
             label="ブラウザで開く"
+            disabled={props.tab !== 'visualizer'}
             onClick={() =>
               window.open(externalVisualizerUrl(props), '_blank', 'noopener,noreferrer')
             }
           />
-        )
+        </>
       }
     >
       {entry?.testCase.errorMessage && (

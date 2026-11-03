@@ -153,6 +153,20 @@ static BOOL isSameOrigin(NSURL *a, NSURL *b) {
 	}];
 }
 
+- (void)webView:(WKWebView *)webView runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt defaultText:(NSString *)defaultText initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSString *))completionHandler {
+	NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+	alert.messageText = prompt;
+	[alert addButtonWithTitle:@"OK"];
+	[alert addButtonWithTitle:@"キャンセル"];
+	NSTextField *field = [[[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)] autorelease];
+	field.stringValue = defaultText ?: @"";
+	alert.accessoryView = field;
+	alert.window.initialFirstResponder = field;
+	[alert beginSheetModalForWindow:webView.window completionHandler:^(NSModalResponse response) {
+		completionHandler(response == NSAlertFirstButtonReturn ? field.stringValue : nil);
+	}];
+}
+
 - (void)openFolder:(id)sender { puiChooseDirectory(); }
 
 @end

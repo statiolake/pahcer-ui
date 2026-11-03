@@ -6,9 +6,10 @@ import type {
   TreeSeedStats,
 } from '@pahcer/protocol/pahcerTreeData';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
-
 import { type Focus, sameFocus } from '../focus';
 import { formatExecutionTime, formatSeed } from '../utils/format';
+import type { CaseTab } from '../views/CaseView';
+import type { MenuItem, MenuRequest } from './common/ContextMenu';
 import {
   IconCheck,
   IconChevronRight,
@@ -36,6 +37,8 @@ type Row = {
   expanded?: boolean;
   /** The run this row's checkbox adds to the comparison. */
   compareId?: string;
+  /** The case this row shows. */
+  testCase?: { executionId: string; seed: number };
 };
 
 type NavigatorProps = {
@@ -50,6 +53,10 @@ type NavigatorProps = {
   onFocus: (focus: Focus) => void;
   compared: string[];
   onToggleCompared: (executionId: string) => void;
+  onContextMenu: (menu: MenuRequest) => void;
+  onEditComment: (executionId: string) => void;
+  onCopy: (text: string) => void;
+  onOpenCase: (executionId: string, seed: number, tab: CaseTab) => void;
 };
 
 function executionIcon(stats: TreeExecutionStats) {
@@ -83,7 +90,7 @@ function buildRows(props: NavigatorProps): Row[] {
         label: `${stats.execution.shortTitle}  ${stats.averageScore.toFixed(1)} (${stats.averageRelativeScore.toFixed(2)}%)`,
         commitHash: stats.execution.commitHash,
         description: stats.execution.comment,
-        focus: { kind: 'execution', executionId: id },
+        focus: { kind: 'runs', anchor: id },
         toggle: () => props.onToggleExecution(id),
         expanded: props.openExecutions.has(id),
         compareId: id,
@@ -98,6 +105,7 @@ function buildRows(props: NavigatorProps): Row[] {
           tooltip: testCase.errorMessage || undefined,
           failed: testCase.score <= 0 || Boolean(testCase.errorMessage),
           focus: { kind: 'case', executionId: id, seed: testCase.seed },
+          testCase: { executionId: id, seed: testCase.seed },
         });
       }
     }
@@ -124,6 +132,7 @@ function buildRows(props: NavigatorProps): Row[] {
           tooltip: run.testCase.errorMessage || undefined,
           failed: run.testCase.score <= 0 || Boolean(run.testCase.errorMessage),
           focus: { kind: 'case', executionId: run.execution.id, seed: seed.seed },
+          testCase: { executionId: run.execution.id, seed: seed.seed },
           compareId: run.execution.id,
         });
       }
@@ -145,6 +154,42 @@ export function Navigator(props: NavigatorProps) {
   useEffect(() => {
     list.current?.querySelector('.treeRow.selected')?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex]);
+
+  function menuItems(row: Row): MenuItem[] {
+    const items: MenuItem[] = [];
+    if (row.testCase) {
+      const { executionId, seed } = row.testCase;
+      items.push(
+        {
+          label: 'ビジュアライザで開く',
+          onSelect: () => props.onOpenCase(executionId, seed, 'visualizer'),
+        },
+        { label: '入力を開く', onSelect: () => props.onOpenCase(executionId, seed, 'input') },
+        { label: '出力を開く', onSelect: () => props.onOpenCase(executionId, seed, 'output') },
+        { label: '標準エラーを開く', onSelect: () => props.onOpenCase(executionId, seed, 'error') },
+        'separator',
+        { label: 'Seed をコピー', onSelect: () => props.onCopy(String(seed)) },
+      );
+    }
+    const id = row.compareId;
+    if (id) {
+      if (items.length > 0) {
+        items.push('separator');
+      }
+      items.push({
+        label: props.compared.includes(id) ? '比較から外す' : '比較に追加',
+        onSelect: () => props.onToggleCompared(id),
+      });
+      if (!row.testCase) {
+        items.push({ label: 'コメントを編集…', onSelect: () => props.onEditComment(id) });
+      }
+      if (row.commitHash) {
+        const hash = row.commitHash;
+        items.push({ label: 'コミットハッシュをコピー', onSelect: () => props.onCopy(hash) });
+      }
+    }
+    return items;
+  }
 
   function activate(row: Row) {
     if (row.focus) {
@@ -213,6 +258,7 @@ export function Navigator(props: NavigatorProps) {
     >
       {rows.map((row, index) => (
         // biome-ignore lint/a11y/useFocusableInteractive: the tree owns focus and moves it by key
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the tree handles the keys for all rows
         <div
           key={row.key}
           role="treeitem"
@@ -230,7 +276,13 @@ export function Navigator(props: NavigatorProps) {
             row.toggle?.();
             list.current?.focus();
           }}
-          onKeyDown={undefined}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            const items = menuItems(row);
+            if (items.length > 0) {
+              props.onContextMenu({ x: event.clientX, y: event.clientY, items });
+            }
+          }}
         >
           <span className="indent" style={{ width: row.depth * 16 }} aria-hidden="true" />
           <span className={row.expanded ? 'twisty open' : 'twisty'} aria-hidden="true">

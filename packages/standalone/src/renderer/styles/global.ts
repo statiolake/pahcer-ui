@@ -754,17 +754,9 @@ button.treeLabel:hover {
 .setupForm { margin: auto; width: min(560px, 90%); display: grid; gap: var(--space-2); }
 .inlineFields { display: flex; gap: var(--space-2); }
 .inlineFields input { flex: 1; }
-.summary { padding: var(--space-4); display: grid; gap: var(--space-4); align-content: start; max-width: 880px; }
-.commentInput { font-size: var(--fs-lg); border-color: transparent; background: transparent; padding-left: 0; }
-.commentInput:hover, .commentInput:focus { border-color: var(--line); padding-left: var(--space-2); }
-.statsGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin: 0; }
-.statsGrid dt { color: var(--muted); font-size: var(--fs-sm); }
-.statsGrid dd { margin: 0; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
-.summary h3 { font-size: var(--fs-sm); color: var(--muted); font-weight: 500; margin-bottom: var(--space-2); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 22px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--fs-sm); color: var(--text); }
 button.chip:hover { background: var(--bg-hover); }
-.chip.danger { color: var(--danger-text); }
 .chip button { min-height: 0; padding: 0 2px; border: 0; background: none; color: var(--muted); }
 .sourceLayout { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 .fileList { list-style: none; margin: 0; padding: var(--space-1) 0; border-right: 1px solid var(--line); overflow: auto; }
@@ -785,6 +777,11 @@ button.chip:hover { background: var(--bg-hover); }
 .twisty.open svg { transform: rotate(90deg); }
 .commitBadge { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); }
 .commitBadge svg { width: 12px; height: 12px; }
+.contextMenu { position: fixed; z-index: var(--z-modal); min-width: 200px; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2); display: grid; }
+.contextMenu button { justify-content: flex-start; min-height: 26px; border: 0; border-radius: var(--radius-sm); background: none; padding: 0 var(--space-2); }
+.contextMenu button:hover { background: var(--accent); color: var(--on-accent); }
+.contextMenu hr { width: 100%; margin: var(--space-1) 0; border: 0; border-top: 1px solid var(--line); }
+.panelTabsActions .chips { flex-wrap: nowrap; overflow: hidden; }
 .tree:focus { outline: none; }
 .tree:focus .treeRow.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .treeRow { cursor: default; }

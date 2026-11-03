@@ -7,6 +7,7 @@ import type {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchJson } from './api';
+import { ContextMenu, type MenuRequest } from './components/common/ContextMenu';
 import {
   ToastContainer,
   type ToastItem,
@@ -25,7 +26,6 @@ import { useExpandedChildren } from './useExpandedChildren';
 import { toErrorMessage } from './utils/format';
 import { type CaseTab, CaseView } from './views/CaseView';
 import { type ComparisonTab, ComparisonView } from './views/ComparisonView';
-import { type ExecutionTab, ExecutionView } from './views/ExecutionView';
 import { ToolbarContext, ViewFrame, ViewMessage } from './views/ViewFrame';
 
 const POLL_INTERVAL_MS = 3000;
@@ -38,11 +38,12 @@ export function App() {
   const [compared, setCompared] = useState<string[]>([]);
   // Tabs are remembered per kind of view: moving between cases keeps "入力" open.
   const [caseTab, setCaseTab] = useState<CaseTab>('visualizer');
-  const [executionTab, setExecutionTab] = useState<ExecutionTab>('summary');
   const [comparisonTab, setComparisonTab] = useState<ComparisonTab>('chart');
   const [running, setRunning] = useState(false);
   const [initializing, setInitializing] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const toastId = useRef(0);
 
   const preferences = status?.preferences;
@@ -142,11 +143,14 @@ export function App() {
     `${revision}:${preferences?.seedSortOrder}`,
   );
 
-  // A focused run that disappears (its results were deleted) is no longer shown.
+  // Runs whose results were deleted are no longer shown or compared.
   const executionIds = tree?.executions.map((e) => e.id) ?? [];
-  const exists = (id: string) => executionIds.includes(id);
   const visibleFocus =
-    focus && focus.kind !== 'comparison' && tree && !exists(focus.executionId) ? null : focus;
+    focus &&
+    tree &&
+    !executionIds.includes(focus.kind === 'case' ? focus.executionId : focus.anchor)
+      ? null
+      : focus;
   const comparedStats = (tree?.executionStatsList ?? []).filter((s) =>
     compared.includes(s.execution.id),
   );
@@ -160,12 +164,36 @@ export function App() {
     }
   }
 
-  function toggleCompared(id: string) {
-    const adding = !compared.includes(id);
-    setCompared((current) => (adding ? [...current, id] : current.filter((c) => c !== id)));
-    if (adding) {
-      setFocus({ kind: 'comparison' });
+  /** Selecting a run is checking it alone. */
+  function focusRow(next: Focus) {
+    if (next.kind === 'runs') {
+      setCompared([next.anchor]);
     }
+    setFocus(next);
+  }
+
+  function toggleCompared(id: string) {
+    setCompared((current) =>
+      current.includes(id) ? current.filter((c) => c !== id) : [...current, id],
+    );
+    setFocus({ kind: 'runs', anchor: id });
+  }
+
+  async function editComment(executionId: string) {
+    const stats = tree?.executionStatsList.find((s) => s.execution.id === executionId);
+    const comment = window.prompt(
+      `${stats?.execution.longTitle ?? ''} のコメント`,
+      stats?.execution.comment ?? '',
+    );
+    if (comment !== null && comment !== stats?.execution.comment) {
+      await saveComment(executionId, comment);
+    }
+  }
+
+  function copy(text: string) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => showToast('info', `コピーしました: ${text}`), reportError);
   }
 
   function openCase(executionId: string, seed: number) {
@@ -268,6 +296,7 @@ export function App() {
     <main>
       <style>{globalStyles}</style>
       <ToastContainer toasts={toasts} onClose={dismissToast} />
+      <ContextMenu request={menu} onClose={closeMenu} />
       {status?.status !== 'ready' && <div className="titleDrag" aria-hidden="true" />}
 
       {status?.status === 'notInstalled' && (
@@ -300,13 +329,11 @@ export function App() {
                 <button
                   type="button"
                   className={
-                    visibleFocus?.kind === 'comparison'
-                      ? 'comparisonEntry selected'
-                      : 'comparisonEntry'
+                    visibleFocus?.kind === 'runs' ? 'comparisonEntry selected' : 'comparisonEntry'
                   }
                   disabled={compared.length === 0}
                   title="チェックした実行の比較"
-                  onClick={() => setFocus({ kind: 'comparison' })}
+                  onClick={() => compared[0] && setFocus({ kind: 'runs', anchor: compared[0] })}
                 >
                   比較 {compared.length}
                 </button>
@@ -321,7 +348,14 @@ export function App() {
                 onToggleExecution={openExecutions.toggle}
                 onToggleSeed={openSeeds.toggle}
                 focus={visibleFocus}
-                onFocus={setFocus}
+                onFocus={focusRow}
+                onContextMenu={setMenu}
+                onEditComment={(id) => void editComment(id)}
+                onCopy={copy}
+                onOpenCase={(executionId, seed, tab) => {
+                  setFocus({ kind: 'case', executionId, seed });
+                  setCaseTab(tab);
+                }}
                 compared={compared}
                 onToggleCompared={toggleCompared}
               />
@@ -339,7 +373,7 @@ export function App() {
         <ViewFrame title="">
           <ViewMessage
             text="左の一覧から実行かケースを選んでください"
-            detail="チェックボックスを入れると比較に追加します。↑↓ で移動、Space で比較に追加できます。"
+            detail="↑↓ で移動、Space で比較に追加、右クリックでメニューを開きます。"
           />
         </ViewFrame>
       );
@@ -356,21 +390,6 @@ export function App() {
           onError={reportError}
         />
       );
-    }
-    if (visibleFocus.kind === 'execution') {
-      const stats = tree?.executionStatsList.find(
-        (s) => s.execution.id === visibleFocus.executionId,
-      );
-      return stats ? (
-        <ExecutionView
-          stats={stats}
-          tab={executionTab}
-          onTab={setExecutionTab}
-          onSaveComment={(comment) => void saveComment(stats.execution.id, comment)}
-          onOpenCase={(seed) => openCase(stats.execution.id, seed)}
-          revision={revision}
-        />
-      ) : null;
     }
     return (
       <ComparisonView

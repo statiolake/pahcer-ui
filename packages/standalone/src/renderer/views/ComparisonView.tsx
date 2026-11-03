@@ -3,9 +3,10 @@ import type { TreeExecutionStats } from '@pahcer/protocol/pahcerTreeData';
 import { CodeBlock } from '../components/common/CodeBlock';
 import { ComparisonPanel } from '../components/Panels/Comparison/ComparisonPanel';
 import { useResource } from '../useResource';
+import { SourceView } from './SourceView';
 import { type Tab, ViewFrame, ViewMessage } from './ViewFrame';
 
-export type ComparisonTab = 'chart' | 'diff';
+export type ComparisonTab = 'chart' | 'source' | 'diff';
 
 type ComparisonViewProps = {
   compared: TreeExecutionStats[];
@@ -22,28 +23,35 @@ type Diff = { status: string; files?: { file: string; patch: string }[] };
 /** The checked runs side by side: how they score, and what changed between two. */
 export function ComparisonView(props: ComparisonViewProps) {
   const ids = props.compared.map((stats) => stats.execution.id);
-  const diffable =
-    props.compared.length === 2 && props.compared.every((s) => s.execution.commitHash);
-  const tabs: Tab<ComparisonTab>[] = [
-    { id: 'chart', label: 'グラフ' },
-    {
-      id: 'diff',
-      label: '差分',
-      disabled: diffable ? undefined : 'Git 連携ありで実行した結果を 2 つ選ぶと差分を見られます',
-    },
-  ];
-  const tab = diffable ? props.tab : 'chart';
+  const allCommitted = props.compared.every((stats) => stats.execution.commitHash);
+  // One run has its source, two have their difference; more have only the chart.
+  const tabs: Tab<ComparisonTab>[] = [{ id: 'chart', label: 'グラフ' }];
+  const noCommit = 'Git 連携ありで実行した結果だけ見られます';
+  if (ids.length === 1) {
+    tabs.push({ id: 'source', label: 'ソース', disabled: allCommitted ? undefined : noCommit });
+  } else if (ids.length === 2) {
+    tabs.push({ id: 'diff', label: '差分', disabled: allCommitted ? undefined : noCommit });
+  }
+  const tab = tabs.some((t) => t.id === props.tab && !t.disabled) ? props.tab : 'chart';
 
   return (
     <ViewFrame
-      title={
+      title=""
+      tabs={tabs}
+      activeTab={tab}
+      onTab={props.onTab}
+      actions={
         <div className="chips">
           {props.compared.map((stats) => (
-            <span className="chip" key={stats.execution.id}>
+            <span
+              className="chip"
+              key={stats.execution.id}
+              title={stats.execution.comment || undefined}
+            >
               {stats.execution.shortTitle}
               <button
                 type="button"
-                aria-label="比較から外す"
+                aria-label="選択から外す"
                 onClick={() => props.onRemove(stats.execution.id)}
               >
                 ×
@@ -52,13 +60,11 @@ export function ComparisonView(props: ComparisonViewProps) {
           ))}
         </div>
       }
-      tabs={tabs}
-      activeTab={tab}
-      onTab={props.onTab}
     >
-      {ids.length === 0 && <ViewMessage text="比較する実行のチェックボックスを入れてください" />}
+      {ids.length === 0 && <ViewMessage text="実行を選んでください" />}
       {ids.length > 0 && tab === 'chart' && <Chart {...props} ids={ids} />}
-      {ids.length > 0 && tab === 'diff' && <DiffFiles ids={ids} revision={props.revision} />}
+      {tab === 'source' && <SourceView executionId={ids[0]} revision={props.revision} />}
+      {tab === 'diff' && <DiffFiles ids={ids} revision={props.revision} />}
     </ViewFrame>
   );
 }

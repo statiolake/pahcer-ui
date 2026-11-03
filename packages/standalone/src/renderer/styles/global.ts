@@ -737,7 +737,6 @@ button.treeLabel:hover {
 }
 .summaryRow { color: var(--muted); font-size: var(--fs-sm); }
 .summaryRow .treeLabel { color: var(--muted); font-weight: 400; }
-.treeLabel[aria-expanded="true"] { font-weight: 600; }
 .mainPanel { min-width: 0; display: flex; flex-direction: column; }
 .panelView {
   flex: 1 1 auto;

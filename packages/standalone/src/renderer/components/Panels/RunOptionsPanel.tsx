@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 
 import type { RunOptions } from '../../types';
 import { Button } from '../common/Button';
@@ -8,6 +8,7 @@ const USE_CONFIG_PLACEHOLDER = '(設定値を使う)';
 
 type RunOptionsPanelProps = {
   onRun: (options: RunOptions) => void;
+  children?: ReactNode;
 };
 
 type SeedInputParseResult =
@@ -24,12 +25,10 @@ export function RunOptionsPanel(props: RunOptionsPanelProps) {
   const startSeedId = useId();
   const endSeedId = useId();
   const freezeBestScoresId = useId();
-  const enableGitIntegrationId = useId();
 
   const [startSeedInput, setStartSeedInput] = useState('');
   const [endSeedInput, setEndSeedInput] = useState('');
   const [freezeBestScores, setFreezeBestScores] = useState(false);
-  const [enableGitIntegration, setEnableGitIntegration] = useState<boolean | undefined>(undefined);
 
   const startSeedParseResult = parseSeedInput(startSeedInput);
   const endSeedParseResult = parseSeedInput(endSeedInput);
@@ -64,7 +63,6 @@ export function RunOptionsPanel(props: RunOptionsPanelProps) {
       startSeed: normalizedRange.startSeed,
       endSeed: normalizedRange.endSeed,
       freezeBestScores,
-      enableGitIntegration,
     });
   }
 
@@ -121,20 +119,7 @@ export function RunOptionsPanel(props: RunOptionsPanelProps) {
           ベストスコアを更新しない
         </label>
       </div>
-      <div className="checkboxControl">
-        <input
-          id={enableGitIntegrationId}
-          type="checkbox"
-          checked={enableGitIntegration === true}
-          onChange={(event) => setEnableGitIntegration(event.target.checked)}
-        />
-        <label
-          htmlFor={enableGitIntegrationId}
-          title="実行前後で結果と差分をコミットして比較できるようにします"
-        >
-          Git 連携を使う
-        </label>
-      </div>
+      {props.children}
       <div className="formActions">
         <Button variant="primary" type="submit" disabled={!canSubmit}>
           実行

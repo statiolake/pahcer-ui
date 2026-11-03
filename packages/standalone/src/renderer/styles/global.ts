@@ -738,6 +738,51 @@ button.treeLabel:hover {
 .summaryRow { color: var(--muted); font-size: var(--fs-sm); }
 .summaryRow .treeLabel { color: var(--muted); font-weight: 400; }
 .mainPanel { min-width: 0; display: flex; flex-direction: column; }
+.viewBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.viewTitle { display: inline-flex; align-items: baseline; gap: var(--space-2); margin-right: var(--space-3); white-space: nowrap; min-width: 0; overflow: hidden; }
+.viewSubtitle { color: var(--muted); font-size: var(--fs-sm); }
+.viewSubtitle.danger { color: var(--danger-text); }
+.toolbarDivider { width: 1px; align-self: stretch; margin: 10px var(--space-1); background: var(--line); }
+.viewMessage { margin: auto; padding: var(--space-5); display: grid; gap: var(--space-1); text-align: center; color: var(--muted); max-width: 520px; }
+.viewMessage strong { color: var(--text); font-weight: 600; }
+.viewMessage.error strong { color: var(--danger-text); }
+.viewMessage span { overflow-wrap: anywhere; }
+.fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.hidden { display: none; }
+.visualizer { position: relative; flex: 1; min-height: 0; display: flex; }
+.visualizer iframe { flex: 1; border: 0; background: #fff; }
+.setupForm { margin: auto; width: min(560px, 90%); display: grid; gap: var(--space-2); }
+.inlineFields { display: flex; gap: var(--space-2); }
+.inlineFields input { flex: 1; }
+.summary { padding: var(--space-4); display: grid; gap: var(--space-4); align-content: start; max-width: 880px; }
+.commentInput { font-size: var(--fs-lg); border-color: transparent; background: transparent; padding-left: 0; }
+.commentInput:hover, .commentInput:focus { border-color: var(--line); padding-left: var(--space-2); }
+.statsGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin: 0; }
+.statsGrid dt { color: var(--muted); font-size: var(--fs-sm); }
+.statsGrid dd { margin: 0; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.summary h3 { font-size: var(--fs-sm); color: var(--muted); font-weight: 500; margin-bottom: var(--space-2); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 22px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--fs-sm); color: var(--text); }
+button.chip:hover { background: var(--bg-hover); }
+.chip.danger { color: var(--danger-text); }
+.chip button { min-height: 0; padding: 0 2px; border: 0; background: none; color: var(--muted); }
+.sourceLayout { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+.fileList { list-style: none; margin: 0; padding: var(--space-1) 0; border-right: 1px solid var(--line); overflow: auto; }
+.fileList button { width: 100%; justify-content: flex-start; border: 0; border-radius: 0; min-height: var(--control-md); padding: 0 var(--space-3); background: none; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.fileList button:hover { background: var(--bg-hover); }
+.fileList button.selected { background: var(--bg-selected); }
+.sourceContent { min-width: 0; overflow: auto; padding: var(--space-3); }
+.viewBody > .codeBlock, .diffList { margin: var(--space-3); }
+.comparisonEntry { flex: none; justify-content: space-between; margin: 0 var(--space-2) var(--space-1); min-height: var(--control-md); border-radius: var(--radius-md); background: var(--surface-muted); font-weight: 600; }
+.comparisonEntry span { color: var(--muted); font-weight: 400; }
+.comparisonEntry.selected { background: var(--bg-selected); border-color: transparent; }
+.tree:focus { outline: none; }
+.tree:focus .treeRow.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.treeRow { cursor: default; }
+.treeRow.inert .treeLabel { color: var(--muted); }
+.treeRow.failed .treeLabel, .treeRow.failed .description { color: var(--danger-text); }
+.treeEmpty { padding: var(--space-4); color: var(--muted); }
+.runningLabel { color: var(--muted); font-size: var(--fs-sm); margin-right: var(--space-1); }
 .panelView {
   flex: 1 1 auto;
   min-height: 0;

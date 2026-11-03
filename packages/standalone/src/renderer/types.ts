@@ -33,9 +33,8 @@ export type StatusResponse = {
   preferences: WebPreferences;
   workspaceRoot: string;
   authToken: string;
+  gitIntegrationUndecided: boolean;
 };
-
-export type Panel = 'comparison' | 'case' | 'diff' | 'source' | 'visualizer' | 'initialize';
 
 export type CaseFileKind = 'input' | 'output' | 'error';
 
@@ -68,7 +67,6 @@ export type RunOptions = {
   startSeed?: number;
   endSeed?: number;
   freezeBestScores: boolean;
-  enableGitIntegration?: boolean;
 };
 
 export type InitializeRequest = {

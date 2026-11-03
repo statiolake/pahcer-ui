@@ -116,6 +116,16 @@ func (r Run) gitIntegrationEnabled(request RunRequest) (bool, error) {
 	return enabled, r.Setting.Set(enabled)
 }
 
+// GitIntegrationUndecided reports whether the next run would ask the user,
+// so a UI can ask before starting instead of in the middle.
+func (r Run) GitIntegrationUndecided() (bool, error) {
+	setting, err := r.Setting.Get()
+	if err != nil || setting != nil {
+		return false, err
+	}
+	return r.Git.IsRepository()
+}
+
 // A failed commit does not stop the run: the message tells the user, and the
 // results are still worth having.
 func (r Run) commitSource(request RunRequest, result *RunResult) (string, error) {

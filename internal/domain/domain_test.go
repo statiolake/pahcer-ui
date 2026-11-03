@@ -144,8 +144,8 @@ func TestParseStderrVariables(t *testing.T) {
 }
 
 func TestSourceFiles(t *testing.T) {
-	got := SourceFiles([]string{"src/main.rs", "tools/x.rs", ".git/a", "sub/.hidden.rs", "a.TXT", "b.json", "c.html"})
-	if !slices.Equal(got, []string{"src/main.rs"}) {
+	got := SourceFiles([]string{"Cargo.lock", "src/lib.rs", "src/main.rs", "tools/x.rs", ".git/a", "sub/.hidden.rs", "a.TXT", "b.json", "c.html", "d.zip"})
+	if !slices.Equal(got, []string{"src/main.rs", "src/lib.rs", "Cargo.lock"}) {
 		t.Errorf("got %v", got)
 	}
 }

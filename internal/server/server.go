@@ -325,11 +325,19 @@ func (h *handler) status(*http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	undecided := false
+	if status == application.StatusReady {
+		if undecided, err = h.run.GitIntegrationUndecided(); err != nil {
+			return nil, err
+		}
+	}
 	return map[string]any{
-		"status":             status,
-		"defaultProjectName": name,
-		"preferences":        preferences,
-		"workspaceRoot":      h.root,
+		// The UI asks before a run, so the run itself never has to.
+		"gitIntegrationUndecided": undecided,
+		"status":                  status,
+		"defaultProjectName":      name,
+		"preferences":             preferences,
+		"workspaceRoot":           h.root,
 		// Lets the UI hand a browser an authorized link to a page.
 		"authToken": h.token,
 	}, nil
@@ -365,19 +373,20 @@ func (h *handler) handleInitialize(r *http.Request) (any, error) {
 
 func (h *handler) handleRun(r *http.Request) (any, error) {
 	body, err := decode[struct {
-		StartSeed            *int `json:"startSeed"`
-		EndSeed              *int `json:"endSeed"`
-		FreezeBestScores     bool `json:"freezeBestScores"`
-		EnableGitIntegration bool `json:"enableGitIntegration"`
+		StartSeed        *int `json:"startSeed"`
+		EndSeed          *int `json:"endSeed"`
+		FreezeBestScores bool `json:"freezeBestScores"`
 	}](r)
 	if err != nil {
 		return nil, err
 	}
 	return h.run.Handle(application.RunRequest{
-		StartSeed:             body.StartSeed,
-		EndSeed:               body.EndSeed,
-		FreezeBestScores:      body.FreezeBestScores,
-		ConfirmGitIntegration: func() (bool, error) { return body.EnableGitIntegration, nil },
+		StartSeed:        body.StartSeed,
+		EndSeed:          body.EndSeed,
+		FreezeBestScores: body.FreezeBestScores,
+		ConfirmGitIntegration: func() (bool, error) {
+			return false, &httpError{http.StatusConflict, "Git 連携を使うかどうかを先に設定してください"}
+		},
 	})
 }
 

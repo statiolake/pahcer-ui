@@ -2,6 +2,7 @@ package domain
 
 import (
 	"cmp"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -216,17 +217,35 @@ func ParseStderrVariables(stderr string) map[string]float64 {
 	return variables
 }
 
+var nonSourceExtensions = []string{".txt", ".json", ".html", ".zip", ".gz", ".png", ".jpg", ".jpeg", ".gif", ".pdf"}
+
 // SourceFiles keeps what counts as source code: not tools/, not dot-paths, not
-// data files.
+// data or binary files. The likely entry point (main.*, preferring src/) comes
+// first, so it is what a source view opens.
 func SourceFiles(files []string) []string {
 	kept := []string{}
 	for _, file := range files {
 		lower := strings.ToLower(file)
 		dotted := slices.ContainsFunc(strings.Split(file, "/"), func(part string) bool { return strings.HasPrefix(part, ".") })
-		if !strings.HasPrefix(file, "tools/") && !dotted && !strings.HasSuffix(lower, ".txt") && !strings.HasSuffix(lower, ".json") && !strings.HasSuffix(lower, ".html") {
+		data := slices.ContainsFunc(nonSourceExtensions, func(extension string) bool { return strings.HasSuffix(lower, extension) })
+		if !strings.HasPrefix(file, "tools/") && !dotted && !data {
 			kept = append(kept, file)
 		}
 	}
+	rank := func(file string) int {
+		base := path.Base(file)
+		switch {
+		case strings.HasPrefix(base, "main."):
+			if strings.HasPrefix(file, "src/") {
+				return 0
+			}
+			return 1
+		case strings.HasPrefix(file, "src/"):
+			return 2
+		}
+		return 3
+	}
+	slices.SortStableFunc(kept, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
 	return kept
 }
 

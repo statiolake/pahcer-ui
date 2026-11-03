@@ -199,6 +199,23 @@ func TestRunWithoutGitOrSeedRange(t *testing.T) {
 	}
 }
 
+func TestGitIntegrationUndecided(t *testing.T) {
+	f := newRunFixture()
+	if undecided, err := f.run.GitIntegrationUndecided(); !undecided || err != nil {
+		t.Errorf("repository: %v, %v", undecided, err)
+	}
+	f.git.repository = false
+	if undecided, _ := f.run.GitIntegrationUndecided(); undecided {
+		t.Error("outside a repository there is nothing to decide")
+	}
+	f.git.repository = true
+	enabled := true
+	f.setting.value = &enabled
+	if undecided, _ := f.run.GitIntegrationUndecided(); undecided {
+		t.Error("decided")
+	}
+}
+
 func TestRunDoesNotAskOutsideARepository(t *testing.T) {
 	f := newRunFixture()
 	f.git.repository = false

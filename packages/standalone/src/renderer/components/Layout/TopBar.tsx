@@ -1,10 +1,9 @@
-import type { PahcerStatusView } from '@pahcer/protocol/pahcerUIState';
 import { useEffect, useRef, useState } from 'react';
 
 import type { RunOptions } from '../../types';
 import { IconButton } from '../common/IconButton';
 import { RunOptionsPanel } from '../Panels/RunOptionsPanel';
-import { IconChevronDown, IconPlay, IconRefresh } from '../Tree/icons';
+import { IconChevronDown, IconPlay } from '../Tree/icons';
 
 /** Title bar over the sidebar: the workspace name, next to the native traffic lights. */
 export function TitleBar(props: { workspaceRoot: string }) {
@@ -21,25 +20,14 @@ export function TitleBar(props: { workspaceRoot: string }) {
 }
 
 type ToolbarActionsProps = {
-  status: PahcerStatusView | undefined;
+  running: boolean;
+  gitIntegration: boolean | null;
   onRun: (options: RunOptions) => void;
-  onReload: () => void;
+  onGitIntegration: (enabled: boolean) => void;
 };
 
-/** Actions that apply to the whole workspace, at the right end of the title bar. */
+/** Actions on the whole workspace, at the right end of the title bar. */
 export function ToolbarActions(props: ToolbarActionsProps) {
-  const ready = props.status === 'ready';
-
-  return (
-    <>
-      <RunSplitButton disabled={!ready} onRun={props.onRun} />
-      <IconButton icon={<IconRefresh />} label="結果を更新 (⌘⇧R)" onClick={props.onReload} />
-    </>
-  );
-}
-
-/** Play runs with the config's defaults; the chevron opens the detailed options in a popover. */
-function RunSplitButton(props: { disabled: boolean; onRun: (options: RunOptions) => void }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -67,10 +55,11 @@ function RunSplitButton(props: { disabled: boolean; onRun: (options: RunOptions)
 
   return (
     <div className="runSplit" ref={containerRef}>
+      {props.running && <span className="runningLabel">実行中…</span>}
       <IconButton
         icon={<IconPlay />}
         label="テストを実行 (⌘R)"
-        disabled={props.disabled}
+        disabled={props.running}
         onClick={() => props.onRun({ freezeBestScores: false })}
       />
       <IconButton
@@ -78,7 +67,7 @@ function RunSplitButton(props: { disabled: boolean; onRun: (options: RunOptions)
         label="実行オプション"
         size="sm"
         expanded={open}
-        disabled={props.disabled}
+        disabled={props.running}
         onClick={() => setOpen((current) => !current)}
       />
       {open && (
@@ -88,7 +77,18 @@ function RunSplitButton(props: { disabled: boolean; onRun: (options: RunOptions)
               setOpen(false);
               props.onRun(options);
             }}
-          />
+          >
+            <label className="checkboxControl">
+              <input
+                type="checkbox"
+                checked={props.gitIntegration === true}
+                onChange={(event) => props.onGitIntegration(event.target.checked)}
+              />
+              <span title="実行の前後にコミットし、実行ごとのソースと差分を見られるようにします">
+                Git 連携 (このワークスペースの設定)
+              </span>
+            </label>
+          </RunOptionsPanel>
         </div>
       )}
     </div>

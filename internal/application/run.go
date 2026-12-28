@@ -1,11 +1,11 @@
 package application
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
-	"sync/atomic"
 	"time"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/domain"
@@ -40,16 +40,17 @@ type Run struct {
 	Executions ExecutionRepository
 	TestCases  TestCaseRepository
 	Config     PahcerConfigRepository
-	// Running は実行中かどうか。tools/ は 1 つしかないので、同時には実行しない。
-	Running *atomic.Bool
+	// Lock は、1 つしかない tools/ を同時に使わないようにする。
+	Lock RunLock
 }
 
 func (r Run) Handle(request RunRequest) (RunResult, error) {
 	result := RunResult{Messages: []string{}}
-	if !r.Running.CompareAndSwap(false, true) {
-		return result, &PreconditionFailedError{Message: "前のテスト実行がまだ終わっていません。終わるのを待つか、実行中のターミナルで Ctrl+C を押して止めてから、もう一度実行してください"}
+	release, err := r.Lock.Acquire()
+	if err != nil {
+		return result, err
 	}
-	defer r.Running.Store(false)
+	defer release()
 
 	if err := r.putAwayLeftovers(&result); err != nil {
 		return result, err
@@ -62,8 +63,8 @@ func (r Run) Handle(request RunRequest) (RunResult, error) {
 	if err != nil {
 		return result, err
 	}
-	if len(before) > 0 {
-		waitUntilNextSecond(before[0].StartTime)
+	for _, execution := range before {
+		waitUntilNextSecond(execution.StartTime)
 	}
 	runErr := r.runPahcer(request)
 
@@ -74,12 +75,17 @@ func (r Run) Handle(request RunRequest) (RunResult, error) {
 		return result, errors.Join(runErr, err)
 	}
 	if execution == nil {
-		return result, r.keepInterrupted(sourceCommit, runErr)
+		err := r.keepInterrupted(sourceCommit, runErr, &result)
+		return result, err
 	}
-	if err := r.putAway(execution, sourceCommit); err != nil {
+	if err := r.putAway(execution, sourceCommit, &result); err != nil {
 		return result, errors.Join(runErr, err)
 	}
-	return result, errors.Join(runErr, r.commitResults(*execution, &result))
+	if execution.Problem != "" {
+		return result, errors.Join(runErr, &PreconditionFailedError{Message: "pahcer が書いた結果を読めませんでした。終わっていたケースの出力は保存しました: " + execution.Problem})
+	}
+	err = r.commitResults(*execution, &result)
+	return result, errors.Join(runErr, err)
 }
 
 // waitUntilNextSecond は previous と同じ秒のうちは待つ。pahcer は結果のファイル名を
@@ -108,23 +114,39 @@ func (r Run) findNew(before []domain.Execution) (*domain.Execution, error) {
 	return nil, nil
 }
 
-// putAway は tools/ の出力を実行の下へ移し、比較に使う値を読み取っておく。
-func (r Run) putAway(execution *domain.Execution, commitHash string) error {
-	if err := r.Files.ArchiveOutputs(execution.ID); err != nil {
+// putAway は tools/ の出力を実行の下へ移し、比較に使う値を読み取っておく。途中で
+// 失敗しても、できるところまで進める。
+func (r Run) putAway(execution *domain.Execution, commitHash string, result *RunResult) error {
+	if commitHash != "" {
+		execution.CommitHash = commitHash
+		if err := r.Executions.Upsert(*execution); err != nil {
+			return err
+		}
+	}
+	return errors.Join(r.Files.ArchiveOutputs(execution.ID), r.analyze(execution.ID), r.keepLargeArchivesOutOfGit(execution.ID, result))
+}
+
+func (r Run) keepLargeArchivesOutOfGit(executionID string, result *RunResult) error {
+	large, err := r.Files.KeepLargeArchivesOutOfGit(executionID)
+	if err != nil || large.IgnoreFile == "" {
 		return err
 	}
-	if err := r.analyze(execution.ID); err != nil {
+	setting, err := r.Setting.Get()
+	if err != nil {
 		return err
 	}
-	if commitHash == "" {
-		return nil
+	undecided, err := r.GitIntegrationUndecided()
+	if err != nil {
+		return err
 	}
-	execution.CommitHash = commitHash
-	return r.Executions.Upsert(*execution)
+	if undecided || (setting != nil && *setting) {
+		result.Messages = append(result.Messages, fmt.Sprintf("この実行の出力 (%d MB) は大きいため、Git のコミットには含めません。含めるには %s を消してください", large.Bytes>>20, large.IgnoreFile))
+	}
+	return nil
 }
 
 // putAwayOutputOnly は結果のない出力を、それだけの新しい実行として残す。
-func (r Run) putAwayOutputOnly(pending PendingOutputs, commitHash string) (*domain.Execution, error) {
+func (r Run) putAwayOutputOnly(pending PendingOutputs, commitHash string, result *RunResult) (*domain.Execution, error) {
 	for sequence := 1; ; sequence++ {
 		id := domain.NewOutputOnlyID(pending.Last, sequence)
 		existing, err := r.Executions.FindByID(id)
@@ -133,14 +155,14 @@ func (r Run) putAwayOutputOnly(pending PendingOutputs, commitHash string) (*doma
 		}
 		if existing == nil {
 			execution := domain.Execution{ID: id, StartTime: pending.Last, OutputOnly: true}
-			return &execution, r.putAway(&execution, commitHash)
+			return &execution, r.putAway(&execution, commitHash, result)
 		}
 	}
 }
 
 // keepInterrupted は、結果を書かずに終わった実行の出力を残し、何が残ったかを
 // エラーとして伝える。
-func (r Run) keepInterrupted(commitHash string, runErr error) error {
+func (r Run) keepInterrupted(commitHash string, runErr error, result *RunResult) error {
 	pending, err := r.Files.PendingOutputs()
 	if err != nil {
 		return errors.Join(runErr, err)
@@ -149,9 +171,9 @@ func (r Run) keepInterrupted(commitHash string, runErr error) error {
 		if runErr != nil {
 			return runErr
 		}
-		return &PreconditionFailedError{Message: "pahcer が結果も出力も残さずに終わりました。pahcer の表示を確認してから、もう一度実行してください"}
+		return &PreconditionFailedError{Message: "pahcer が終わりましたが、pahcer/json に新しい結果がなく、tools/out と tools/err にも出力がありません。pahcer の表示を確認してください。pahcer_config.toml で out_dir や出力の場所を変えていると、結果を見つけられません"}
 	}
-	execution, err := r.putAwayOutputOnly(*pending, commitHash)
+	execution, err := r.putAwayOutputOnly(*pending, commitHash, result)
 	if err != nil {
 		return errors.Join(runErr, err)
 	}
@@ -170,15 +192,23 @@ func (r Run) putAwayLeftovers(result *RunResult) error {
 		return err
 	}
 	owner, err := r.leftoverOwner(*pending)
-	if err != nil {
+	if err == nil && owner == nil {
+		pending, owner, err = r.settledLeftovers(*pending)
+	}
+	if err != nil || pending == nil {
 		return err
 	}
 	title := ""
 	if owner != nil {
 		title = owner.LongTitle()
-		err = r.putAway(owner, "")
-	} else if owner, err = r.putAwayOutputOnly(*pending, ""); err == nil {
-		title = owner.LongTitle() + " 出力のみ"
+		err = r.putAway(owner, "", result)
+	}
+	// 持ち主が同じ名前の出力を既に持っていれば、混ぜずに別に残す。
+	var conflict *ArchiveConflictError
+	if owner == nil || errors.As(err, &conflict) {
+		if owner, err = r.putAwayOutputOnly(*pending, "", result); err == nil {
+			title = owner.LongTitle() + " 出力のみ"
+		}
 	}
 	if err != nil {
 		return err
@@ -187,15 +217,37 @@ func (r Run) putAwayLeftovers(result *RunResult) error {
 	return nil
 }
 
-// leftoverOwner は残っていた出力を書いた実行を返す。最新の結果がまだ出力を
-// 持たず、すべての出力がその開始から結果の書き込みまでに書かれたときだけ、
-// その実行のものとみなす。そうでなければ nil。
+// leftoverQuiet だけ新しい出力がなければ、書いていた pahcer は終わったとみなす。
+const leftoverQuiet = 3 * time.Second
+
+// settledLeftovers は、持ち主のない出力がまだ書かれている途中でないことを確かめる。
+// ターミナルで実行中の pahcer の出力を移すと、1 つの実行が 2 つに割れてしまう。
+func (r Run) settledLeftovers(pending PendingOutputs) (*PendingOutputs, *domain.Execution, error) {
+	wait := time.Until(pending.Last.Add(leftoverQuiet))
+	if wait <= 0 {
+		return &pending, nil, nil
+	}
+	time.Sleep(min(wait, leftoverQuiet))
+	now, err := r.Files.PendingOutputs()
+	if err != nil || now == nil {
+		return nil, nil, err
+	}
+	owner, err := r.leftoverOwner(*now)
+	if err == nil && owner == nil && !now.Last.Equal(pending.Last) {
+		err = &PreconditionFailedError{Message: "tools/ に今も出力が書き込まれています。ターミナルなど、ほかで実行している pahcer が終わるのを待つか、止めてから、もう一度実行してください"}
+	}
+	return now, owner, err
+}
+
+// leftoverOwner は残っていた出力を書いた実行を返す。すべての出力が最新の結果の
+// 開始から書き込みまでの間に書かれたときだけ、その実行のものとみなす。そうで
+// なければ nil。結果の時刻は秒までしか当てにできないので、秒の単位で比べる。
 func (r Run) leftoverOwner(pending PendingOutputs) (*domain.Execution, error) {
 	executions, err := r.Executions.FindAll()
 	if err != nil {
 		return nil, err
 	}
-	index := slices.IndexFunc(executions, func(e domain.Execution) bool { return !e.OutputOnly })
+	index := slices.IndexFunc(executions, func(e domain.Execution) bool { return !e.OutputOnly || e.Problem != "" })
 	if index < 0 {
 		return nil, nil
 	}
@@ -204,14 +256,7 @@ func (r Run) leftoverOwner(pending PendingOutputs) (*domain.Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pending.First.Before(latest.StartTime.Truncate(time.Second)) || pending.Last.After(written) {
-		return nil, nil
-	}
-	testCases, err := r.TestCases.FindByExecutionID(latest.ID)
-	if err != nil {
-		return nil, err
-	}
-	if slices.ContainsFunc(testCases, func(t domain.TestCase) bool { return t.FoundOutput }) {
+	if pending.First.Before(latest.StartTime.Truncate(time.Second)) || pending.Last.Truncate(time.Second).After(written) {
 		return nil, nil
 	}
 	return &latest, nil
@@ -328,22 +373,29 @@ func (r Run) analyze(executionID string) error {
 	if err != nil {
 		return err
 	}
+	// 読めないケースがあっても残りは進める。理由は同じことが多いので最初の 1 つを伝える。
+	var first error
 	for _, t := range testCases {
-		input, err := r.Files.ReadExcerpt(CaseFileInput, executionID, t.Seed)
-		if err != nil {
-			return err
-		}
-		stderr, err := r.Files.ReadExcerpt(CaseFileError, executionID, t.Seed)
-		if err != nil {
-			return err
-		}
-		t.FirstInputLine = domain.FirstLine(input.Head)
-		t.StderrVars = domain.ParseStderrVariables(stderr)
-		if err := r.TestCases.Upsert(t); err != nil {
-			return err
-		}
+		first = cmp.Or(first, r.analyzeCase(t))
 	}
-	return nil
+	return first
+}
+
+func (r Run) analyzeCase(t domain.TestCase) error {
+	input, err := r.Files.ReadExcerpt(CaseFileInput, t.ExecutionID, t.Seed)
+	if err != nil {
+		return err
+	}
+	t.FirstInputLine = domain.FirstLine(input.Head)
+	stderr, err := r.Files.Open(CaseFileError, t.ExecutionID, t.Seed)
+	if err != nil {
+		return err
+	}
+	defer stderr.Close()
+	if t.StderrVars, err = domain.ParseStderrVariables(stderr); err != nil {
+		return err
+	}
+	return r.TestCases.Upsert(t)
 }
 
 func shortHash(hash string) string {

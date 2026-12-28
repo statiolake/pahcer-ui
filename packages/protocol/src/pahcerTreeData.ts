@@ -10,8 +10,10 @@ export interface TreeExecutionSummary {
   comment: string;
   tagName: string | null;
   commitHash?: string;
-  /** pahcer が結果を書く前に終わり、ケースの出力だけが残った実行。スコアはない。 */
+  /** ケースの出力だけがある実行。スコアはない。problem がなければ、pahcer が結果を書く前に終わったもの。 */
   outputOnly?: boolean;
+  /** pahcer の結果を読めない理由。あれば outputOnly も true。 */
+  problem?: string;
 }
 
 /**

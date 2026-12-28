@@ -3,9 +3,7 @@ package domain
 import (
 	"cmp"
 	"path"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -191,25 +189,6 @@ func SameSeedSets(seedSets [][]int) bool {
 		}
 	}
 	return true
-}
-
-var stderrVariable = regexp.MustCompile(`\$([a-zA-Z_][a-zA-Z_0-9]*)\s*=\s*(-?\d+(?:\.\d+)?)`)
-
-const stderrScanLines = 100
-
-// ParseStderrVariables extracts `$name = value` lines from the first and last
-// 100 lines of stderr. Later lines override earlier ones.
-func ParseStderrVariables(stderr Excerpt) map[string]float64 {
-	variables := map[string]float64{}
-	for _, line := range stderr.ends(stderrScanLines) {
-		if match := stderrVariable.FindStringSubmatch(line); match != nil {
-			value, err := strconv.ParseFloat(match[2], 64)
-			if err == nil {
-				variables[match[1]] = value
-			}
-		}
-	}
-	return variables
 }
 
 var nonSourceExtensions = []string{".txt", ".json", ".html", ".zip", ".gz", ".png", ".jpg", ".jpeg", ".gif", ".pdf"}

@@ -194,7 +194,8 @@ func (b *viewBuilder) groupVars(group []seedPoint) expr.Vars {
 	return vars
 }
 
-// matchesFilter is true when there is no filter or it evaluates to 1. An
+// matchesFilter is true when there is no filter or it evaluates to non-zero, so
+// that `(N >= 100) + (M == 5)`, 2 when both hold, works as "or". An
 // expression that does not parse matches nothing, and Validation says why.
 // 実行していない Seed (ran が false) に標準エラーの変数がないのは当たり前なので、
 // 評価できなくても知らせない。
@@ -212,7 +213,7 @@ func (b *viewBuilder) matchesFilter(vars expr.Vars, ran bool) bool {
 		}
 		return false
 	}
-	return len(result) > 0 && result[0] == 1
+	return len(result) > 0 && result[0] != 0
 }
 
 func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

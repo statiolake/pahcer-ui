@@ -3,13 +3,15 @@ package nativeadapter
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/application"
 	"github.com/statiolake/vscode-pahcer-ui/internal/domain"
@@ -85,9 +87,11 @@ func TestArchiveNeverOverwrites(t *testing.T) {
 	root := t.TempDir()
 	files := CaseFiles{Root: root}
 	writeFile(t, filepath.Join(root, "tools/out/0001.txt"), "new")
+	writeFile(t, filepath.Join(root, "tools/out/0000.txt"), "new")
 	writeFile(t, filepath.Join(resultDir(root, "e"), "out/0000.txt"), "old")
-	if err := files.ArchiveOutputs("e"); err == nil {
-		t.Fatal("overwrote an archive")
+	var conflict *application.ArchiveConflictError
+	if err := files.ArchiveOutputs("e"); !errors.As(err, &conflict) {
+		t.Fatalf("err = %v", err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "tools/out/0001.txt")); string(got) != "new" {
 		t.Errorf("output lost: %q", got)
@@ -118,7 +122,6 @@ func TestArchiveFollowsLinkedOutputDirectory(t *testing.T) {
 	}
 }
 
-// 抜粋は、全体を読んだときと同じ変数を返し、大きなファイルでも一定量しか読まない。
 func TestCopyEntryCopiesDirectories(t *testing.T) {
 	from, to := t.TempDir(), filepath.Join(t.TempDir(), "to")
 	writeFile(t, filepath.Join(from, "a.txt"), "a")
@@ -155,9 +158,6 @@ func TestReadExcerpt(t *testing.T) {
 	e := read()
 	if len(e.Head) != domain.ExcerptSideBytes || len(e.Tail) != domain.ExcerptSideBytes || e.OmittedBytes == 0 {
 		t.Errorf("large: %d %d %d", len(e.Head), len(e.Tail), e.OmittedBytes)
-	}
-	if got := domain.ParseStderrVariables(e); got["first"] != 1 || got["last"] != 2 {
-		t.Errorf("variables = %v", got)
 	}
 }
 
@@ -218,139 +218,79 @@ func TestUpsertKeepsNumbersAsWritten(t *testing.T) {
 	}
 }
 
-func newRepository(t *testing.T) Git {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	g := Git{Root: t.TempDir()}
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "test@example.com"}, {"config", "user.name", "test"}} {
-		if _, err := g.git(args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return g
-}
-
-func TestCommitAllMakesTheFirstCommit(t *testing.T) {
-	g := newRepository(t)
-	if _, err := g.CommitAll("empty"); err == nil {
-		t.Error("a repository without commits or files has no hash to return")
-	}
-	writeFile(t, filepath.Join(g.Root, "main.rs"), "one\n")
-	hash, err := g.CommitAll("first")
-	if err != nil || len(hash) < 40 {
-		t.Errorf("hash = %q, %v", hash, err)
-	}
-}
-
-func TestGit(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
+func TestUpsertKeepsWhenPahcerWroteTheResult(t *testing.T) {
 	root := t.TempDir()
-	g := Git{Root: root}
-	if ok, _ := g.IsRepository(); ok {
-		// The temp dir may sit inside a repository on unusual setups.
-		t.Skip("temp dir is inside a repository")
-	}
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "test@example.com"}, {"config", "user.name", "test"}} {
-		if _, err := g.git(args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeFile(t, filepath.Join(root, "main.rs"), "one\n")
-	writeFile(t, filepath.Join(root, "tools/x.rs"), "x\n")
-	writeFile(t, filepath.Join(root, "data.txt"), "x\n")
-	if _, err := g.git("add", "."); err != nil {
+	repository := ExecutionRepository{Root: root}
+	writeFile(t, resultPath(root, "e"), `{"start_time":"2026-01-01 00:00:00","comment":"","cases":[]}`)
+	written := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(resultPath(root, "e"), written, written); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.git("commit", "-qm", "init"); err != nil {
+	if err := repository.Upsert(domain.Execution{ID: "e", Comment: "c"}); err != nil {
 		t.Fatal(err)
 	}
-	first, err := g.CommitAll("nothing new")
-	if err != nil {
-		t.Fatal(err)
+	if got, err := repository.ResultWrittenAt("e"); err != nil || !got.Equal(written) {
+		t.Errorf("written at %v, %v; want %v", got, err, written)
 	}
-	writeFile(t, filepath.Join(root, "main.rs"), "two\n")
-	second, err := g.CommitAll("change")
-	if err != nil || second == first {
-		t.Fatalf("second = %s, %v", second, err)
-	}
-	files, err := g.FilesAt(first)
-	if err != nil || len(files) != 3 {
-		t.Errorf("files = %v, %v", files, err)
-	}
-	if content, err := g.FileContentAt(first, "main.rs"); content != "one\n" || err != nil {
-		t.Errorf("content = %q, %v", content, err)
-	}
-	changed, err := g.ChangedTextFiles(first, second)
-	if err != nil || len(changed) != 1 || changed[0] != "main.rs" {
-		t.Errorf("changed = %v, %v", changed, err)
-	}
-	if patch, err := g.Patch(first, second, "main.rs"); err != nil || !strings.Contains(patch, "+two") {
-		t.Errorf("patch = %q, %v", patch, err)
+	if entries, err := readDir(filepath.Dir(resultPath(root, "e"))); err != nil || len(entries) != 1 {
+		t.Errorf("entries = %v, %v", entries, err)
 	}
 }
 
-// コンテストのフォルダは、もっと大きなリポジトリの一部でもよい。
-func TestGitBelowTheRepositoryRoot(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
+// 1 つ読めなくても、ほかは見える。読めないものは、理由と残っている出力を見せる。
+func TestUnreadableResultHidesOnlyItself(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, resultPath(root, "20260101_000000"), `{"start_time":"2026-01-01 00:00:00","comment":"ok","cases":[{"seed":1,"score":5,"execution_time":1,"error_message":""}]}`)
+	for i, content := range []string{"", `{"start_time":"2026-01-02 00:00:00","comm`, `{"comment":""}`, `{"start_time":"?","comment":""}`, `{"start_time":"2026-01-02 00:00:00","comment":"","cases":[{}]}`} {
+		writeFile(t, resultPath(root, fmt.Sprintf("20260102_00000%d", i)), content)
 	}
-	repository := t.TempDir()
-	outer, g := Git{Root: repository}, Git{Root: filepath.Join(repository, "ahc001")}
-	writeFile(t, filepath.Join(repository, "ahc001/src/main.rs"), "one\n")
-	writeFile(t, filepath.Join(repository, "other/main.rs"), "one\n")
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "test@example.com"}, {"config", "user.name", "test"}, {"add", "."}, {"commit", "-qm", "init"}} {
-		if _, err := outer.git(args...); err != nil {
-			t.Fatal(err)
+	if err := os.MkdirAll(resultPath(root, "20260102_000005"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const broken = "20260102_000001"
+	writeFile(t, filepath.Join(resultDir(root, broken), "out/0003.txt"), "out")
+
+	repository := ExecutionRepository{Root: root}
+	executions, err := repository.FindAll()
+	if err != nil || len(executions) != 7 {
+		t.Fatalf("executions = %+v, %v", executions, err)
+	}
+	for _, e := range executions[:6] {
+		if !e.OutputOnly || !strings.Contains(e.Problem, "result_"+e.ID) || e.StartTime.Format("20060102_150405") != e.ID {
+			t.Errorf("execution = %+v", e)
+		}
+		if summaries, err := (TestCaseSummaryQuery{Root: root}).FindByExecutionID(e.ID); err != nil || len(summaries) != 0 {
+			t.Errorf("summaries = %v, %v", summaries, err)
 		}
 	}
-	writeFile(t, filepath.Join(repository, "other/main.rs"), "two\n")
-	if _, err := outer.git("add", "other"); err != nil {
-		t.Fatal(err)
+	if e := executions[6]; e.OutputOnly || e.Problem != "" || e.Comment != "ok" {
+		t.Errorf("readable = %+v", e)
 	}
-	first, err := g.CommitAll("nothing new here")
-	if err != nil {
-		t.Fatal(err)
+	if cases, err := (TestCaseRepository{Root: root}).FindByExecutionID(broken); err != nil || len(cases) != 1 || cases[0].Seed != 3 || !cases[0].FoundOutput {
+		t.Errorf("cases = %+v, %v", cases, err)
 	}
-	writeFile(t, filepath.Join(repository, "ahc001/src/main.rs"), "two\n")
-	second, err := g.CommitAll("change")
-	if err != nil || second == first {
-		t.Fatalf("second = %s, %v", second, err)
+	// コメントは付けられる。壊れたファイルには手を付けない。
+	if ok, err := application.UpdateComment(repository, broken, "memo"); !ok || err != nil {
+		t.Fatal(ok, err)
 	}
-	changed, err := g.ChangedTextFiles(first, second)
-	if err != nil || len(changed) != 1 || changed[0] != "src/main.rs" {
-		t.Errorf("外の変更はコミットに入らない: %v, %v", changed, err)
+	if e, err := repository.FindByID(broken); err != nil || e.Comment != "memo" {
+		t.Errorf("execution = %+v, %v", e, err)
 	}
-	if content, err := g.FileContentAt(second, "src/main.rs"); content != "two\n" || err != nil {
-		t.Errorf("content = %q, %v", content, err)
-	}
-	if patch, err := g.Patch(first, second, "src/main.rs"); err != nil || !strings.Contains(patch, "+two") {
-		t.Errorf("patch = %q, %v", patch, err)
-	}
-	if staged, err := outer.git("diff", "--cached", "--name-only"); err != nil || strings.TrimSpace(staged) != "other/main.rs" {
-		t.Errorf("外で用意した変更はそのまま残る: %q, %v", staged, err)
+	if content, _ := os.ReadFile(resultPath(root, broken)); !strings.HasSuffix(string(content), "comm") {
+		t.Errorf("content = %s", content)
 	}
 }
 
-func TestPahcerRunFailureIncludesStderr(t *testing.T) {
-	bin := t.TempDir()
-	writeFile(t, filepath.Join(bin, "pahcer"), "#!/bin/sh\necho broken >&2\nexit 3\n")
-	if err := os.Chmod(filepath.Join(bin, "pahcer"), 0o755); err != nil {
-		t.Fatal(err)
+func TestBrokenMetadataHidesOnlyItself(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, resultPath(root, "e"), `{"start_time":"2026-01-01 00:00:00","comment":"","cases":[{"seed":1,"score":5,"execution_time":1,"error_message":""}]}`)
+	writeFile(t, filepath.Join(resultDir(root, "e"), "meta/execution.json"), "")
+	writeFile(t, filepath.Join(resultDir(root, "e"), "meta/testcase_0001.json"), `{"firstInp`)
+	if e, err := (ExecutionRepository{Root: root}).FindByID("e"); err != nil || e.Problem != "" {
+		t.Errorf("execution = %+v, %v", e, err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	err := Pahcer{Root: t.TempDir()}.Run("", false)
-	if err == nil || !strings.Contains(err.Error(), "broken") {
-		t.Errorf("err = %v", err)
-	}
-	if _, err := (Pahcer{Root: t.TempDir()}).IsInstalled(); err == nil {
-		t.Error("a failing pahcer should be an error, not 'not installed'")
-	}
-	t.Setenv("PATH", t.TempDir())
-	if installed, err := (Pahcer{Root: t.TempDir()}).IsInstalled(); installed || err != nil {
-		t.Errorf("installed = %v, %v", installed, err)
+	if cases, err := (TestCaseRepository{Root: root}).FindByExecutionID("e"); err != nil || len(cases) != 1 || cases[0].Score != 5 {
+		t.Errorf("cases = %+v, %v", cases, err)
 	}
 }
 

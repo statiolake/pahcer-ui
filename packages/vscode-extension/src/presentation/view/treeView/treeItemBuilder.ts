@@ -21,8 +21,11 @@ export class TreeItemBuilder {
     const avgScore = executionStats.averageScore.toFixed(1);
     const avgRel = executionStats.averageRelativeScore.toFixed(2);
 
-    const { outputOnly } = executionStats.execution;
-    const label = outputOnly ? `${time} - 出力のみ` : `${time} - Avg: ${avgScore} (${avgRel}%)`;
+    const { outputOnly, problem } = executionStats.execution;
+    let label = `${time} - Avg: ${avgScore} (${avgRel}%)`;
+    if (outputOnly) {
+      label = `${time} - ${problem ? '結果を読めません' : '出力のみ'}`;
+    }
     const description =
       executionStats.execution.comment ||
       (executionStats.execution.tagName || '').replace('pahcer/', '');
@@ -30,6 +33,7 @@ export class TreeItemBuilder {
     const treeItem = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.Collapsed);
     treeItem.contextValue = 'execution';
     treeItem.description = description;
+    treeItem.tooltip = problem;
 
     // Add checkbox only in comparison mode
     if (comparisonMode) {
@@ -39,7 +43,12 @@ export class TreeItemBuilder {
     }
 
     // Icon based on commit hash and AC status
-    if (outputOnly) {
+    if (problem) {
+      treeItem.iconPath = new vscode.ThemeIcon(
+        'warning',
+        new vscode.ThemeColor('testing.iconFailed'),
+      );
+    } else if (outputOnly) {
       treeItem.iconPath = new vscode.ThemeIcon('debug-pause');
     } else if (executionStats.execution.commitHash) {
       // Has commit hash - use git icon with appropriate color
@@ -86,8 +95,14 @@ export class TreeItemBuilder {
    * サマリーのTreeItemを生成
    */
   buildSummaryItem(executionStats: TreeExecutionStats): vscode.TreeItem {
-    if (executionStats.execution.outputOnly) {
-      const item = new vscode.TreeItem('pahcer が結果を書く前に終わったため、スコアはありません');
+    const { outputOnly, problem } = executionStats.execution;
+    if (outputOnly) {
+      const item = new vscode.TreeItem(
+        problem
+          ? `結果を読めません。ファイルを直すか消してください: ${problem}`
+          : 'pahcer が結果を書く前に終わったため、スコアはありません',
+      );
+      item.tooltip = problem;
       item.contextValue = 'summary';
       item.iconPath = new vscode.ThemeIcon('info');
       return item;

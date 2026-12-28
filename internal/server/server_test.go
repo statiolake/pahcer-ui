@@ -286,10 +286,16 @@ func TestPreferences(t *testing.T) {
 
 func TestErrorsAreReported(t *testing.T) {
 	root := sampleWorkspace(t)
-	write(t, root, "pahcer/json/result_broken.json", "{not json")
 	c := connect(t, root)
+	write(t, root, "pahcer/json/result_broken.json", "{not json")
+	var tree application.TreeData
+	c.ok("GET", "/api/tree", "", &tree)
+	if len(tree.Executions) != 2 || tree.Executions[0].Problem+tree.Executions[1].Problem == "" {
+		t.Errorf("tree = %+v", tree.Executions)
+	}
+	write(t, root, "pahcer_config.toml", "")
 	status, content, _ := c.request("GET", "/api/tree", "")
-	if status != http.StatusInternalServerError || !strings.Contains(content, "result_broken") {
+	if status != http.StatusInternalServerError || !strings.Contains(content, "pahcer_config.toml") {
 		t.Errorf("%d %s", status, content)
 	}
 }

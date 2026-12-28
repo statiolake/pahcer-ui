@@ -2,6 +2,8 @@ package application
 
 import (
 	"errors"
+	"io"
+	"strings"
 	"time"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/domain"
@@ -101,6 +103,12 @@ func (f fakeFiles) ArchiveOutputs(id string) error {
 	*f.log = append(*f.log, "archive:"+id)
 	return nil
 }
+func (f fakeFiles) KeepLargeArchivesOutOfGit(string) (LargeArchives, error) {
+	return LargeArchives{}, nil
+}
+func (f fakeFiles) Open(_ CaseFileKind, _ string, seed int) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader(f.stderr[seed])), nil
+}
 func (f fakeFiles) ReadInput(seed int) (string, error) { return f.inputs[seed], nil }
 func (f fakeFiles) ReadArchived(_ CaseFileKind, _ string, seed int) (string, error) {
 	return f.stderr[seed], nil
@@ -112,6 +120,10 @@ func (f fakeFiles) ReadExcerpt(kind CaseFileKind, _ string, seed int) (domain.Ex
 	return domain.Excerpt{Head: f.stderr[seed]}, nil
 }
 func (f fakeFiles) Path(CaseFileKind, string, int) string { return "" }
+
+type fakeLock struct{}
+
+func (fakeLock) Acquire() (func(), error) { return func() {}, nil }
 
 type fakePahcer struct {
 	log       *[]string

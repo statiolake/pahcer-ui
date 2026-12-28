@@ -162,6 +162,7 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
       item.comment = executionStats.execution.comment;
       item.checkboxState = builtItem.checkboxState;
       item.iconPath = builtItem.iconPath;
+      item.tooltip = builtItem.tooltip;
 
       items.push(item);
     }
@@ -195,6 +196,7 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
       'summary',
     );
     summaryItem.iconPath = summaryBuilt.iconPath;
+    summaryItem.tooltip = summaryBuilt.tooltip;
     items.push(summaryItem);
 
     // Cases

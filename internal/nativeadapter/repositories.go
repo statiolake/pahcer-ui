@@ -34,6 +34,16 @@ type resultJSON struct {
 	Comment   *string      `json:"comment"`
 	TagName   *string      `json:"tag_name"`
 	Cases     []resultCase `json:"cases"`
+
+	startTime time.Time
+	// problem は pahcer の結果を読めない理由。domain.Execution を参照。
+	problem string
+}
+
+// hasScores は Cases のスコアが pahcer の付けたものかどうか。
+func (r resultJSON) hasScores(executionID string) bool {
+	_, outputOnly := domain.ParseOutputOnlyID(executionID)
+	return !outputOnly && r.problem == ""
 }
 
 func resultPath(root, executionID string) string {
@@ -45,12 +55,28 @@ func resultDir(root, executionID string) string {
 }
 
 // readResult は実行の結果を読む。実行がなければ fs.ErrNotExist を返す。出力だけの
-// 実行には pahcer の結果がないので、保存した出力から組み立てる。
+// 実行には pahcer の結果がないので、保存した出力から組み立てる。結果が壊れて
+// いるときも同じにして理由を添える。1 つ読めないだけで、ほかまで隠さない。
 func readResult(root, executionID string) (resultJSON, error) {
 	if lastOutput, ok := domain.ParseOutputOnlyID(executionID); ok {
-		return outputOnlyResult(root, executionID, lastOutput)
+		if _, err := os.Stat(resultDir(root, executionID)); err != nil {
+			return resultJSON{}, err
+		}
+		return resultFromOutputs(root, executionID, lastOutput)
 	}
-	return readResults.read(resultPath(root, executionID), parseResult)
+	result, problem := readResults.read(resultPath(root, executionID), parseResult)
+	if problem == nil || errors.Is(problem, fs.ErrNotExist) {
+		return result, problem
+	}
+	startTime, ok := domain.ParseResultID(executionID)
+	if !ok {
+		if info, err := os.Stat(resultPath(root, executionID)); err == nil {
+			startTime = info.ModTime()
+		}
+	}
+	result, err := resultFromOutputs(root, executionID, startTime)
+	result.problem = problem.Error()
+	return result, err
 }
 
 func parseResult(path string) (resultJSON, error) {
@@ -70,15 +96,14 @@ func parseResult(path string) (resultJSON, error) {
 			return resultJSON{}, fmt.Errorf("%s: a case is missing required fields", path)
 		}
 	}
+	if result.startTime, err = parseStartTime(*result.StartTime); err != nil {
+		return resultJSON{}, fmt.Errorf("%s: %w", path, err)
+	}
 	return result, nil
 }
 
-func outputOnlyResult(root, executionID string, lastOutput time.Time) (resultJSON, error) {
-	dir := resultDir(root, executionID)
-	if _, err := os.Stat(dir); err != nil {
-		return resultJSON{}, err
-	}
-	files, err := listCaseFiles(dir)
+func resultFromOutputs(root, executionID string, startTime time.Time) (resultJSON, error) {
+	files, err := listCaseFiles(resultDir(root, executionID))
 	if err != nil {
 		return resultJSON{}, err
 	}
@@ -86,8 +111,7 @@ func outputOnlyResult(root, executionID string, lastOutput time.Time) (resultJSO
 	if err != nil {
 		return resultJSON{}, err
 	}
-	startTime := lastOutput.Format(time.RFC3339)
-	result := resultJSON{StartTime: &startTime, Comment: &metadata.Comment, Cases: []resultCase{}}
+	result := resultJSON{startTime: startTime, Comment: &metadata.Comment, Cases: []resultCase{}}
 	for _, seed := range slices.Sorted(maps.Keys(files)) {
 		result.Cases = append(result.Cases, resultCase{Seed: &seed, Score: new(float64), ExecutionTime: new(float64), ErrorMessage: new(string)})
 	}
@@ -96,9 +120,9 @@ func outputOnlyResult(root, executionID string, lastOutput time.Time) (resultJSO
 
 var seedFilePattern = regexp.MustCompile(`^(\d{4,})\.txt$`)
 
-// listCaseFiles は dir の out と err にあるケースのファイルを Seed ごとに返す。
-func listCaseFiles(dir string) (map[int][]fs.DirEntry, error) {
-	files := map[int][]fs.DirEntry{}
+// listCaseFiles は dir の out と err にファイルがある Seed を返す。
+func listCaseFiles(dir string) (map[int]bool, error) {
+	seeds := map[int]bool{}
 	for _, name := range []string{"out", "err"} {
 		entries, err := readDir(filepath.Join(dir, name))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -116,10 +140,10 @@ func listCaseFiles(dir string) (map[int][]fs.DirEntry, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", filepath.Join(dir, name, entry.Name()), err)
 			}
-			files[seed] = append(files[seed], entry)
+			seeds[seed] = true
 		}
 	}
-	return files, nil
+	return seeds, nil
 }
 
 // parseStartTime accepts pahcer's RFC 3339 and the local format the UI writes back.
@@ -138,7 +162,16 @@ func writeJSON(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, content, 0o644)
+	// 書いている途中で止まっても、元の中身を失わないように置き換える。
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, content, 0o644); err != nil {
+		return errors.Join(err, os.RemoveAll(temporary))
+	}
+	if os.Rename(temporary, path) == nil {
+		return nil
+	}
+	// Windows では、ほかのプログラムが開いているファイルを置き換えられない。
+	return errors.Join(os.WriteFile(path, content, 0o644), os.Remove(temporary))
 }
 
 // ExecutionRepository reads pahcer/json/result_*.json and the UI's metadata.
@@ -152,19 +185,15 @@ func (r ExecutionRepository) FindByID(id string) (*domain.Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	startTime, err := parseStartTime(*result.StartTime)
-	if err != nil {
-		return nil, fmt.Errorf("result %s: %w", id, err)
-	}
 	metadata, err := readExecutionMetadata(r.Root, id)
 	if err != nil {
 		return nil, err
 	}
-	execution, err := domain.NewExecution(id, startTime, *result.Comment, result.TagName, metadata.CommitHash)
+	execution, err := domain.NewExecution(id, result.startTime, *result.Comment, result.TagName, metadata.CommitHash)
 	if err != nil {
 		return nil, err
 	}
-	_, execution.OutputOnly = domain.ParseOutputOnlyID(id)
+	execution.OutputOnly, execution.Problem = !result.hasScores(id), result.problem
 	return &execution, nil
 }
 
@@ -212,11 +241,15 @@ func (r ExecutionRepository) Upsert(execution domain.Execution) error {
 	metadata := executionMetadata{CommitHash: execution.CommitHash}
 	metadataPath := filepath.Join(resultDir(r.Root, execution.ID), "meta", "execution.json")
 	if execution.OutputOnly {
-		// pahcer の結果がないので、コメントもこちらで持つ。
+		// 書き込める pahcer の結果がないので、コメントもこちらで持つ。
 		metadata.Comment = execution.Comment
 		return writeJSON(metadataPath, metadata)
 	}
 	path := resultPath(r.Root, execution.ID)
+	writtenAt, err := r.ResultWrittenAt(execution.ID)
+	if err != nil {
+		return err
+	}
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -232,6 +265,10 @@ func (r ExecutionRepository) Upsert(execution domain.Execution) error {
 	if err := writeJSON(path, result); err != nil {
 		return err
 	}
+	// ファイルの時刻は、pahcer が結果を書いた時刻のままにする。
+	if err := os.Chtimes(path, writtenAt, writtenAt); err != nil {
+		return err
+	}
 	return writeJSON(metadataPath, metadata)
 }
 
@@ -245,7 +282,7 @@ func (r ExecutionRepository) ResultWrittenAt(id string) (time.Time, error) {
 
 type executionMetadata struct {
 	CommitHash string `json:"commitHash"`
-	// Comment は出力だけの実行でだけ使う。それ以外では pahcer の結果が持つ。
+	// Comment は pahcer の結果がないか読めない実行でだけ使う。それ以外では結果が持つ。
 	Comment string `json:"comment,omitempty"`
 }
 
@@ -262,7 +299,7 @@ func readExecutionMetadata(root, id string) (executionMetadata, error) {
 	}
 	var metadata executionMetadata
 	if err := json.Unmarshal(content, &metadata); err != nil {
-		return executionMetadata{}, fmt.Errorf("%s: %w", path, err)
+		logUnreadableMetadata(path, err)
 	}
 	return metadata, nil
 }
@@ -273,8 +310,13 @@ type legacyMetadata struct {
 	Analysis   map[string]caseAnalysis `json:"analysis"`
 }
 
-// readLegacyMetadata は meta.json を読む。なければ空を返す。壊れた meta.json は
-// 作り直す手段がなく、結果そのものは読めるので、記録に残して読めた分だけを使う。
+// logUnreadableMetadata は壊れたメタデータを記録に残す。作り直す手段がなく、結果
+// そのものは読めるので、読めた分だけを使って先へ進む。
+func logUnreadableMetadata(path string, err error) {
+	log.Printf("%s の一部を読めないため、この実行のコミットや変数が表示されないことがあります: %v", path, err)
+}
+
+// readLegacyMetadata は meta.json を読む。なければ空を返す。
 func readLegacyMetadata(root, id string) (legacyMetadata, error) {
 	path := filepath.Join(resultDir(root, id), "meta.json")
 	content, err := os.ReadFile(path)
@@ -286,7 +328,7 @@ func readLegacyMetadata(root, id string) (legacyMetadata, error) {
 	}
 	var legacy legacyMetadata
 	if err := json.Unmarshal(content, &legacy); err != nil {
-		log.Printf("%s の一部を読めないため、この実行のコミットや変数が表示されないことがあります: %v", path, err)
+		logUnreadableMetadata(path, err)
 	}
 	return legacy, nil
 }
@@ -295,16 +337,16 @@ func readLegacyMetadata(root, id string) (legacyMetadata, error) {
 type TestCaseSummaryQuery struct{ Root string }
 
 func (q TestCaseSummaryQuery) FindByExecutionID(id string) ([]application.TreeTestCaseSummary, error) {
-	// 出力だけの実行にはスコアがないので、集計に含めるものがない。
-	if _, ok := domain.ParseOutputOnlyID(id); ok {
-		return []application.TreeTestCaseSummary{}, nil
-	}
 	result, err := readResult(q.Root, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []application.TreeTestCaseSummary{}, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	// スコアがなければ、集計に含めるものがない。
+	if !result.hasScores(id) {
+		return []application.TreeTestCaseSummary{}, nil
 	}
 	summaries := make([]application.TreeTestCaseSummary, 0, len(result.Cases))
 	for _, c := range result.Cases {
@@ -402,7 +444,7 @@ func (r TestCaseRepository) build(executionID string, c resultCase, legacy map[s
 	switch {
 	case err == nil:
 		if err := json.Unmarshal(content, &analysis); err != nil {
-			return testCase, fmt.Errorf("%s: %w", path, err)
+			logUnreadableMetadata(path, err)
 		}
 	case errors.Is(err, fs.ErrNotExist):
 		if legacy == nil {
@@ -541,18 +583,33 @@ func (r ComparisonConfigRepository) Upsert(config application.ComparisonConfig) 
 // CaseFiles manages tools/{in,out,err} and their archive under .pahcer-ui/results.
 type CaseFiles struct{ Root string }
 
-func (f CaseFiles) PendingOutputs() (*application.PendingOutputs, error) {
-	files, err := listCaseFiles(filepath.Join(f.Root, "tools"))
-	if err != nil || len(files) == 0 {
-		return nil, err
+// outputEntries は tools/ の out か err にある出力を返す。`.gitkeep` のような隠し
+// ファイルは、フォルダを残すために利用者が置いたものなので含めない。
+func (f CaseFiles) outputEntries(name string) ([]fs.DirEntry, error) {
+	entries, err := readDir(filepath.Join(f.Root, "tools", name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
-	pending := application.PendingOutputs{CaseCount: len(files)}
-	for _, entries := range files {
+	return slices.DeleteFunc(entries, func(e fs.DirEntry) bool { return strings.HasPrefix(e.Name(), ".") }), err
+}
+
+func (f CaseFiles) PendingOutputs() (*application.PendingOutputs, error) {
+	pending := application.PendingOutputs{}
+	names := map[string]bool{}
+	for _, dir := range []string{"out", "err"} {
+		entries, err := f.outputEntries(dir)
+		if err != nil {
+			return nil, err
+		}
 		for _, entry := range entries {
 			info, err := entry.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
+			names[entry.Name()] = true
 			written := info.ModTime()
 			if pending.First.IsZero() || written.Before(pending.First) {
 				pending.First = written
@@ -562,55 +619,114 @@ func (f CaseFiles) PendingOutputs() (*application.PendingOutputs, error) {
 			}
 		}
 	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	pending.CaseCount = len(names)
 	return &pending, nil
 }
 
+// ArchiveOutputs は tools/out と tools/err 自体を残すので、別のディスクへの
+// シンボリックリンクにしてあってもそのまま使える。
 func (f CaseFiles) ArchiveOutputs(executionID string) error {
+	type move struct {
+		from, to string
+		isDir    bool
+	}
+	moves := []move{}
 	for _, dir := range []string{"out", "err"} {
-		source := filepath.Join(f.Root, "tools", dir)
-		if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err := moveEntries(source, filepath.Join(resultDir(f.Root, executionID), dir)); err != nil {
+		entries, err := f.outputEntries(dir)
+		if err != nil {
 			return err
 		}
+		destination := filepath.Join(resultDir(f.Root, executionID), dir)
+		existing, err := readDir(destination)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, entry := range entries {
+			from, to := filepath.Join(f.Root, "tools", dir, entry.Name()), filepath.Join(destination, entry.Name())
+			if slices.ContainsFunc(existing, func(e fs.DirEntry) bool { return e.Name() == entry.Name() }) {
+				return &application.ArchiveConflictError{Source: from, Destination: to}
+			}
+			moves = append(moves, move{from, to, entry.IsDir()})
+		}
+	}
+	// 1 つ移せなくても残りは移す。移せなかったものは元の場所にそのまま残る。
+	failed := 0
+	var first error
+	for _, m := range moves {
+		err := os.MkdirAll(filepath.Dir(m.to), 0o755)
+		if err == nil {
+			err = moveEntry(m.from, m.to, m.isDir)
+		}
+		if err != nil {
+			if failed++; first == nil {
+				first = err
+			}
+		}
+	}
+	if first != nil {
+		// 何も移せなかったときに、空の実行を残さない。空でなければ消えない。
+		for _, dir := range []string{"out", "err", "."} {
+			_ = os.Remove(filepath.Join(resultDir(f.Root, executionID), dir))
+		}
+		return fmt.Errorf("%d 個のファイルを保存先へ移せず、tools/ に残しました。次の実行の前にもう一度移します: %w", failed, first)
 	}
 	return nil
 }
 
-// moveEntries は source の中身を destination へ移す。source 自体は残すので、
-// 別のディスクへのシンボリックリンクにしてあってもそのまま使える。既にある
-// ファイルは上書きしない。
-func moveEntries(source, destination string) error {
-	entries, err := readDir(source)
-	if err != nil {
-		return err
+// moveEntry は from を to へ移す。失敗したら from をそのまま残す。
+func moveEntry(from, to string, isDir bool) error {
+	renameErr := os.Rename(from, to)
+	if renameErr == nil {
+		return nil
 	}
-	existing, err := readDir(destination)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	// 別のファイルシステムへは改名できないので、コピーしてから消す。
+	if err := copyEntry(from, to, isDir); err != nil {
+		return errors.Join(renameErr, err, os.RemoveAll(to))
 	}
-	if len(existing) > 0 {
-		return fmt.Errorf("%s には既に別の出力が保存されているため、%s の出力を移せません。どちらも変更していません。残したい方を別の場所へ移してから、もう一度実行してください", destination, source)
+	err := os.RemoveAll(from)
+	if err != nil && !isDir {
+		// 両方に残すと、次に移すとき別の実行の出力に見える。
+		return errors.Join(err, os.Remove(to))
 	}
-	if err := os.MkdirAll(destination, 0o755); err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		from, to := filepath.Join(source, entry.Name()), filepath.Join(destination, entry.Name())
-		renameErr := os.Rename(from, to)
-		if renameErr == nil {
-			continue
+	return err
+}
+
+// gitArchiveBytes は、1 つの実行の出力と標準エラーそれぞれの合計を Git に含める上限。
+// GitHub は 100 MiB を超えるファイルを 1 つでも含むと受け付けないので、合計を
+// これ以下にしておけば必ず送れる。
+const gitArchiveBytes = 100 << 20
+
+func (f CaseFiles) KeepLargeArchivesOutOfGit(executionID string) (application.LargeArchives, error) {
+	large := application.LargeArchives{}
+	ignored := ""
+	for _, dir := range []string{"out", "err"} {
+		entries, err := readDir(filepath.Join(resultDir(f.Root, executionID), dir))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return large, err
 		}
-		// 別のファイルシステムへは改名できないので、コピーしてから消す。
-		if err := copyEntry(from, to, entry.IsDir()); err != nil {
-			return errors.Join(renameErr, err, os.RemoveAll(to))
+		size := int64(0)
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err != nil {
+				return large, err
+			}
+			if !entry.IsDir() {
+				size += info.Size()
+			}
 		}
-		if err := os.RemoveAll(from); err != nil {
-			return err
+		if size > gitArchiveBytes {
+			large.Bytes += size
+			ignored += "/" + dir + "/\n"
 		}
 	}
-	return nil
+	if ignored == "" {
+		return large, nil
+	}
+	large.IgnoreFile = filepath.Join(resultDir(f.Root, executionID), ".gitignore")
+	return large, os.WriteFile(large.IgnoreFile, []byte("# Pahcer UI: 大きいため Git に含めません。含めるにはこのファイルを消してください。\n"+ignored), 0o644)
 }
 
 func copyEntry(from, to string, isDir bool) error {
@@ -670,6 +786,14 @@ func (f CaseFiles) ReadInput(seed int) (string, error) {
 
 func (f CaseFiles) ReadArchived(kind application.CaseFileKind, executionID string, seed int) (string, error) {
 	return readIfExists(f.Path(kind, executionID, seed))
+}
+
+func (f CaseFiles) Open(kind application.CaseFileKind, executionID string, seed int) (io.ReadCloser, error) {
+	file, err := os.Open(f.Path(kind, executionID, seed))
+	if errors.Is(err, fs.ErrNotExist) {
+		return io.NopCloser(strings.NewReader("")), nil
+	}
+	return file, err
 }
 
 func (f CaseFiles) ReadExcerpt(kind application.CaseFileKind, executionID string, seed int) (domain.Excerpt, error) {

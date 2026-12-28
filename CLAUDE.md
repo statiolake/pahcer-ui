@@ -49,7 +49,7 @@ packages/standalone/src/renderer   スタンドアロン版の画面
 packages/protocol        両 UI が使う JSON の型
 ```
 
-- テスト: `npm test` (`go test ./...`)。WASM とネイティブの一致は `scripts/compareWasm.ts` で確認できます。
+- テスト: `npm test` (`go test ./...`)。コアの同じテストを拡張と同じ WASM でも動かすには `npm run test:wasm`。WASM とネイティブの一致は `scripts/compareWasm.ts` で確認できます。
 - renderer を変更したら `npm run standalone:build` で `internal/server/assets/app.js` を更新してコミットします。
 - 拡張のビルドには Go が必要です (`esbuild.core.js`)。
 - 浮動小数: 積のあとに加算する箇所は `float64()` で丸めます。arm64 の FMA 融合で WASM と結果が変わるためです。

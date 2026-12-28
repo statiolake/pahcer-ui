@@ -58,6 +58,15 @@ packages/protocol        すべての UI が使う JSON の型
 - テスト: `npm test` (`go test ./...`)。コアの同じテストを拡張と同じ WASM でも動かすには `npm run test:wasm`。WASM とネイティブの一致は `scripts/compareWasm.ts` で確認できます。
 - renderer を変更したら `npm run standalone:build` で `internal/server/assets/app.js` を更新してコミットします。
 - DevHub の拡張機能は `npm run devhub:build` で `devhub-extension.tgz` になります。画面側のテストは `npm run devhub:test`。`packages/devhub-extension/api/devhub.d.ts` は DevHub が配る API の型の写しで、手で変えません。
+- 版は `package.json` の `version` の 1 か所だけです。VSIX も DevHub の拡張機能もそこから取ります (`manifest.json` には書きません)。
+- リリースは `.github/workflows/release.yml` を手で始めて作ります (Actions > Release。既定は試しの実行)。
+  1. `npm version --no-git-tag-version <版>` で版を上げ、`CHANGELOG.md` の `[Unreleased]` の内容を `## [<版>] - <日付>` に移してコミットし、CI が通るのを待つ。
+  2. `v<版>` を指定して試しの実行をし、よければ `dry_run` を外して始める。`main` からはどの版も、`develop` からはプレリリース (`v0.5.0-beta.3` など) だけを出せる。タグはワークフローが付ける。
+  - リポジトリの Settings > General > Releases の「Enable release immutability」がオンでなければなりません。DevHub は不変でないリリースを断ります。
+  - 手で始めるボタンは、`release.yml` が既定のブランチ (`main`) に入ってから現れます。
+  - プレリリースは GitHub でもプレリリースになります。DevHub は、版を指定すればインストールしますが、更新としては知らせません。
+  - 載せるものは手元でも `scripts/release-assets.sh` で `release/` に作れます。スタンドアロン版は `go install …@v<版>` で入れるので、載せるものはありません。
+  - Marketplace と Open VSX への公開は別です (`npm run publish:*`)。Marketplace は `-beta.N` の付いた版を受け付けません。
 - 拡張のビルドには Go が必要です (`esbuild.core.js`)。
 - 浮動小数: 積のあとに加算する箇所は `float64()` で丸めます。arm64 の FMA 融合で WASM と結果が変わるためです。
 

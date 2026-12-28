@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # コアとスタンドアロン版。同じテストを、VS Code 拡張が使う WASM でも動かす。
+  go:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: test -z "$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./...
+      - run: sh scripts/testWasm.sh
+
+  # VS Code 拡張と DevHub の拡張機能。リリースに載せるものをすべて作ってみる。
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run devhub:test
+      - run: scripts/release-assets.sh release
+      - name: コミットされているスタンドアロン版の画面が、いまのソースのもの
+        run: git diff --exit-code -- internal/server/assets

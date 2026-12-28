@@ -76,7 +76,7 @@ DevHub の中で、テストの実行、結果の比較、ビジュアライザ�
 - ケースを開いているときは、`j` と `k` で次と前の seed へ移り、`q` で戻ります。
 - 実行中にページを閉じても、実行は最後まで続きます。開き直すと続きが見えます。
 
-`npm run devhub:build` (Go が必要) でリポジトリの直下に `devhub-extension.tgz` ができます。リリースのタグは `packages/devhub-extension/manifest.json` の `version` に `v` を付けたものにします。
+`npm run devhub:build` (Go が必要) でリポジトリの直下に `devhub-extension.tgz` ができます。版は `package.json` の `version` が入ります。
 
 ## ディレクトリ構造
 

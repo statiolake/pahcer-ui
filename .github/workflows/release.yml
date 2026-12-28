@@ -1,0 +1,148 @@
+# 1 つの版で、すべてのもの (VS Code 拡張の VSIX、DevHub の拡張機能、SHA256SUMS) を
+# 作り、タグの GitHub リリースとして公開する。スタンドアロン版はタグから
+# `go install` で入れる。Marketplace と Open VSX への公開はここではしない。
+#
+# 手で始める (Actions > Release > Run workflow)。既定は試しの実行で、作って確かめた
+# ものを見せるだけで、タグもリリースも作らない。本番は、CI が通っている、ブランチの
+# 最新のコミットからだけ始められる。既定のブランチからはどの版も、develop からは
+# プレリリース (vX.Y.Z-…) だけを出せる。版は package.json の version で、リリース
+# ノートは CHANGELOG.md のその版の節。公開したリリースは二度と変わらない。
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "出す版のタグ。package.json の version に v を付けたもの (例: v1.2.3)"
+        type: string
+        required: true
+      dry_run:
+        description: "試すだけにする (作って確かめるが、タグもリリースも作らない)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write # タグとリリース
+  checks: read # コミットの CI
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # pipefail が付く
+
+env:
+  TAG: ${{ inputs.version }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: ブランチの最新のコミットで、CI が通っていて、タグが新しい
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          refuse() { echo "::error::$1"; exit 1; }
+          # 本番なら断ることを、試しの実行では知らせるだけにする。
+          hold() {
+            [ "$DRY_RUN" = true ] || refuse "$1"
+            echo "::warning::本番の実行ならここで断ります: $1"
+          }
+
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
+            refuse "版は vX.Y.Z か vX.Y.Z-beta.N の形にしてください (例: v1.2.3)。"
+          version=v$(node -p 'require("./package.json").version')
+          [ "$version" = "$TAG" ] ||
+            refuse "package.json の版は $version で、$TAG ではありません。その版を出すか、先に package.json を「npm version --no-git-tag-version」で変えてください。"
+
+          case "$GITHUB_REF" in
+            "refs/heads/$DEFAULT_BRANCH") ;;
+            refs/heads/develop)
+              [[ "$TAG" == *-* ]] || hold "develop からはプレリリース (vX.Y.Z-…) だけを出せます。$TAG は $DEFAULT_BRANCH から出してください。" ;;
+            *) hold "リリースは $DEFAULT_BRANCH か develop からだけ出せます。いまは $GITHUB_REF です。" ;;
+          esac
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/$GITHUB_REF_NAME" --jq .sha)
+          [ "$GITHUB_SHA" = "$newest" ] ||
+            hold "$GITHUB_REF_NAME は $newest まで進んでいます。最新のコミットで、もう一度始めてください。"
+          [ -z "$(git ls-remote origin "refs/tags/$TAG")" ] ||
+            hold "タグ $TAG はもうあります。公開した版は変えられないので、package.json の版を上げてください。"
+
+          # このジョブ自身を除く、このコミットのすべての確認。
+          deadline=$((SECONDS + 1800))
+          while :; do
+            checks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+              --jq '.check_runs[] | select(.name != env.GITHUB_JOB) | [.name, .status, .conclusion // ""] | @tsv')
+            failed=$(awk -F '\t' '$2 == "completed" && $3 !~ /^(success|skipped|neutral)$/ { print $1 " (" $3 ")" }' <<< "$checks" | paste -sd, -)
+            if [ -n "$failed" ]; then
+              hold "$GITHUB_SHA の CI が通っていません: $failed。直してから、もう一度始めてください。"
+              break
+            fi
+            waiting=$(awk -F '\t' 'NF && $2 != "completed" { print $1 }' <<< "$checks" | paste -sd, -)
+            if [ -n "$checks" ] && [ -z "$waiting" ]; then break; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              hold "$GITHUB_SHA の CI が 30 分たっても終わりません (${waiting:-まだ始まっていません})。通ってから、もう一度始めてください。"
+              break
+            fi
+            echo "CI を待っています: ${waiting:-まだ始まっていません}"
+            sleep 20
+          done
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: リリースノート
+        run: scripts/release-notes.sh "${TAG#v}" > "$RUNNER_TEMP/notes.md"
+      - run: npm ci
+      - name: 載せるものを作る
+        run: scripts/release-assets.sh release
+      - name: コミットされているものだけで作った
+        run: git diff --exit-code
+      - name: 本番の実行で公開するもの
+        if: inputs.dry_run
+        run: |
+          {
+            echo "試しの実行なので、タグもリリースも作っていません。"
+            echo "本番なら $GITHUB_SHA にタグ $TAG を付け、次のものを公開します。"
+            echo
+            echo '```'
+            cat release/SHA256SUMS
+            echo '```'
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: タグを付ける
+        id: tag
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "$TAG" -m "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+      - name: 公開する (下書き、ファイル、公開の順)
+        id: publish
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release.sh "$TAG" "$RUNNER_TEMP/notes.md"
+      - name: 公開できなかったら、タグを取り消す
+        if: always() && steps.tag.outcome == 'success' && steps.publish.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2> published.err; then
+            echo "::warning::$TAG は公開されているので、タグは残します。何がいけなかったかは、上の段に出ています。"
+          elif grep -q 'HTTP 404' published.err; then
+            git push origin ":refs/tags/$TAG"
+            echo "::notice::$TAG は公開されていないので、タグを取り消しました。上のエラーを直してから、もう一度始めてください。"
+          else
+            cat published.err >&2
+            echo "::error::$TAG が公開されたかどうかを確かめられないので、タグを残しました。リリースがなければ、タグを消してから始め直してください。"
+            exit 1
+          fi

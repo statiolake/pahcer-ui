@@ -74,11 +74,13 @@ func (g Git) CommitAll(message string) (string, error) {
 		return "", err
 	}
 	// diff-index answers "there are changes" with exit code 1; other codes fail.
-	_, err := g.git("diff-index", "--quiet", "HEAD")
+	// Root はもっと大きなリポジトリの一部のことがある。Root の外の変更は、
+	// 数えることもコミットすることもしない。
+	_, err := g.git("diff-index", "--quiet", "--cached", "HEAD", "--", ".")
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
-		if _, err := g.git("commit", "-m", message); err != nil {
+		if _, err := g.git("commit", "-m", message, "--", "."); err != nil {
 			return "", err
 		}
 	case err != nil:
@@ -87,6 +89,8 @@ func (g Git) CommitAll(message string) (string, error) {
 	hash, err := g.git("rev-parse", "HEAD")
 	return strings.TrimSpace(hash), err
 }
+
+// ファイルの名前はどれも Root からの相対パスで扱う。
 
 func (g Git) FilesAt(commitHash string) ([]string, error) {
 	output, err := g.git("ls-tree", "-r", "--name-only", commitHash)
@@ -103,11 +107,11 @@ func (g Git) FilesAt(commitHash string) ([]string, error) {
 }
 
 func (g Git) FileContentAt(commitHash, file string) (string, error) {
-	return g.git("show", commitHash+":"+file)
+	return g.git("show", commitHash+":./"+file)
 }
 
 func (g Git) ChangedTextFiles(olderHash, newerHash string) ([]string, error) {
-	output, err := g.git("diff", "--numstat", olderHash, newerHash)
+	output, err := g.git("diff", "--numstat", "--no-renames", "--relative", olderHash, newerHash)
 	if err != nil {
 		return nil, err
 	}
@@ -123,5 +127,5 @@ func (g Git) ChangedTextFiles(olderHash, newerHash string) ([]string, error) {
 }
 
 func (g Git) Patch(olderHash, newerHash, file string) (string, error) {
-	return g.git("diff", "--no-ext-diff", olderHash, newerHash, "--", file)
+	return g.git("diff", "--no-ext-diff", "--relative", olderHash, newerHash, "--", file)
 }

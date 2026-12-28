@@ -111,6 +111,20 @@ var (
 // Visualizer caches a visualizer's page and dependencies under .pahcer-ui.
 type Visualizer struct{ Root string }
 
+// EmbeddedVisualizerName は、取得したページをほかの画面の枠の中に置けるように
+// 書き換えたもの。相対パスで読むファイルがあるので、取得したものと同じ場所に置く。
+// 拡張子が違うので、取得したページとは混ざらない。
+const EmbeddedVisualizerName = "pahcer-ui-embedded.htm"
+
+// WriteEmbedded は EmbeddedVisualizerName を、中身が変わるときだけ書く。
+func (v Visualizer) WriteEmbedded(html string) error {
+	path := filepath.Join(v.Dir(), EmbeddedVisualizerName)
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == html {
+		return nil
+	}
+	return os.WriteFile(path, []byte(html), 0o644)
+}
+
 // Dir is where the cache lives.
 func (v Visualizer) Dir() string { return filepath.Join(v.Root, ".pahcer-ui", "visualizer") }
 

@@ -17,21 +17,38 @@ var (
 
 func resourceURL(name string) string { return "/visualizer-resource/" + url.PathEscape(name) }
 
-// buildVisualizerPage points the page at the cached resources and injects the
-// case, so it shows the case without the user pasting anything.
-func buildVisualizerPage(html string, seed int, data application.VisualizerCase, zoom float64) (string, error) {
+// rewriteResources points the page at the cached resources; urlOf gives each
+// resource's address.
+func rewriteResources(html string, urlOf func(name string) string) string {
 	html = localSource.ReplaceAllStringFunc(html, func(match string) string {
-		return `src="` + resourceURL(localSource.FindStringSubmatch(match)[1]) + `"`
+		return `src="` + urlOf(localSource.FindStringSubmatch(match)[1]) + `"`
 	})
 	html = atcoderSource.ReplaceAllStringFunc(html, func(match string) string {
-		return `src="` + resourceURL(atcoderSource.FindStringSubmatch(match)[1]) + `"`
+		return `src="` + urlOf(atcoderSource.FindStringSubmatch(match)[1]) + `"`
 	})
-	html = localImport.ReplaceAllStringFunc(html, func(match string) string {
-		return `from "` + resourceURL(localImport.FindStringSubmatch(match)[1]) + `"`
+	return localImport.ReplaceAllStringFunc(html, func(match string) string {
+		return `from "` + urlOf(localImport.FindStringSubmatch(match)[1]) + `"`
 	})
+}
 
+// injectIntoHead adds our script. Visualizers assume a light page; the app's
+// dark mode must not reach them.
+func injectIntoHead(html, script string) string {
+	injection := "<style>:root { color-scheme: light; background: #fff; }</style>" + script
+	if strings.Contains(html, "</head>") {
+		return strings.Replace(html, "</head>", injection+"</head>", 1)
+	}
+	if strings.Contains(html, "<body>") {
+		return strings.Replace(html, "<body>", "<body>"+injection, 1)
+	}
+	return injection + html
+}
+
+// buildVisualizerPage injects the case, so the page shows it without the user
+// pasting anything.
+func buildVisualizerPage(html string, seed int, data application.VisualizerCase, zoom float64) (string, error) {
 	// json.Marshal escapes <, > and &, so the values cannot close the script.
-	script := injectedScript
+	script := showCaseScript + injectedScript
 	for placeholder, value := range map[string]any{"__SEED__": seed, "__INPUT__": data.Input, "__OUTPUT__": data.Output, "__ZOOM__": zoom} {
 		encoded, err := json.Marshal(value)
 		if err != nil {
@@ -39,21 +56,11 @@ func buildVisualizerPage(html string, seed int, data application.VisualizerCase,
 		}
 		script = strings.Replace(script, placeholder, string(encoded), 1)
 	}
-	// Visualizers assume a light page; the app's dark mode must not reach them.
-	injection := "<style>:root { color-scheme: light; background: #fff; }</style><script>" + script + "</script>"
-	if strings.Contains(html, "</head>") {
-		return strings.Replace(html, "</head>", injection+"</head>", 1), nil
-	}
-	if strings.Contains(html, "<body>") {
-		return strings.Replace(html, "<body>", "<body>"+injection, 1), nil
-	}
-	return injection + html, nil
+	return injectIntoHead(rewriteResources(html, resourceURL), "<script>"+script+"</script>"), nil
 }
 
-const injectedScript = `
-window.PAHCER_SEED = __SEED__;
-window.PAHCER_INPUT = __INPUT__;
-window.PAHCER_OUTPUT = __OUTPUT__;
+// showCaseScript fills in the fields AtCoder's visualizers all have.
+const showCaseScript = `
 function updateTestCaseData(nextSeed, nextInput, nextOutput) {
   window.PAHCER_SEED = nextSeed;
   window.PAHCER_INPUT = nextInput;
@@ -74,6 +81,12 @@ function updateTestCaseData(nextSeed, nextInput, nextOutput) {
     outputTextarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
 }
+`
+
+const injectedScript = `
+window.PAHCER_SEED = __SEED__;
+window.PAHCER_INPUT = __INPUT__;
+window.PAHCER_OUTPUT = __OUTPUT__;
 async function loadTestCaseData(message) {
   const query = new URLSearchParams({
     seed: String(message.seed),
@@ -136,5 +149,29 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   document.body.insertBefore(contentWrapper, controls);
   apply();
+});
+`
+
+// embeddedScript は DevHub の枠の中で動く。ケースと拡大率は DevHub から届き、
+// 操作は枠の外の画面が持つので、ここには何も描かない。
+const embeddedScript = showCaseScript + `
+let shownCase;
+let zoom = 1;
+function applyZoom() {
+  if (document.body) document.body.style.zoom = String(zoom);
+}
+devhub.onMessage((message) => {
+  if (message.type === 'zoom') {
+    zoom = message.zoom;
+    applyZoom();
+    return;
+  }
+  if (message.type !== 'case') return;
+  shownCase = message;
+  updateTestCaseData(message.seed, message.input, message.output);
+});
+window.addEventListener('DOMContentLoaded', () => {
+  applyZoom();
+  if (shownCase) updateTestCaseData(shownCase.seed, shownCase.input, shownCase.output);
 });
 `

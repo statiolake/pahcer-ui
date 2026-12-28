@@ -25,6 +25,8 @@ export function ComparisonView({ initial }: Props) {
   // While an expression does not parse, the last good view stays.
   const [view, setView] = useState<ComparisonViewReadModel | null>(null);
   const [validation, setValidation] = useState(ALL_VALID);
+  // 選んだ実行がどれもスコアを持たないと、コアは比べるものを返さない。
+  const [hasScores, setHasScores] = useState(true);
   const requestIdRef = useRef(0);
 
   useEffect(() => {
@@ -34,6 +36,7 @@ export function ComparisonView({ initial }: Props) {
         setExecutionIds(message.data.executionIds);
         setConfig(message.data.config);
       } else if (message.command === 'view' && message.requestId === requestIdRef.current) {
+        setHasScores(message.view !== null);
         if (message.view) {
           setValidation(message.view.validation);
           const { xAxis, yAxis, filter } = message.view.validation;
@@ -83,9 +86,11 @@ export function ComparisonView({ initial }: Props) {
         </div>
       )}
 
-      {view && <ComparisonChart chart={view.chart} chartType={config.chartType} />}
+      {!hasScores && <p>選んだ実行にはスコアがないため、比較できません。</p>}
 
-      {view && (
+      {hasScores && view && <ComparisonChart chart={view.chart} chartType={config.chartType} />}
+
+      {hasScores && view && (
         <StatsTable
           stats={view.stats}
           showsFilteredCount={config.filter.trim() !== ''}

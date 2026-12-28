@@ -59,6 +59,7 @@ type Comparison struct {
 }
 
 // Load returns the data of the given executions, or nil if none of them exists.
+// スコアのない (OutputOnly の) 実行は、比べるものがないので除く。
 func (c Comparison) Load(executionIDs []string) (*ComparisonData, error) {
 	executions := []domain.Execution{}
 	for _, id := range executionIDs {
@@ -66,7 +67,7 @@ func (c Comparison) Load(executionIDs []string) (*ComparisonData, error) {
 		if err != nil {
 			return nil, err
 		}
-		if execution != nil {
+		if execution != nil && !execution.OutputOnly {
 			executions = append(executions, *execution)
 		}
 	}
@@ -86,6 +87,9 @@ func (c Comparison) Load(executionIDs []string) (*ComparisonData, error) {
 	}
 	pool := make([]domain.RankedSubmission, 0, len(all))
 	for _, execution := range all {
+		if execution.OutputOnly {
+			continue
+		}
 		summaries, err := c.Summaries.FindByExecutionID(execution.ID)
 		if err != nil {
 			return nil, err

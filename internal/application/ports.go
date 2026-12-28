@@ -8,6 +8,7 @@ package application
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/domain"
 )
@@ -17,6 +18,8 @@ type ExecutionRepository interface {
 	// FindAll returns all executions, newest first.
 	FindAll() ([]domain.Execution, error)
 	Upsert(execution domain.Execution) error
+	// ResultWrittenAt は pahcer の結果が最後に書かれた時刻を返す。
+	ResultWrittenAt(id string) (time.Time, error)
 }
 
 type TestCaseRepository interface {
@@ -55,11 +58,20 @@ const (
 	CaseFileError  CaseFileKind = "error"
 )
 
+// PendingOutputs は tools/ に残っている pahcer の出力の概要。
+type PendingOutputs struct {
+	CaseCount int
+	// First と Last は最初と最後に書かれたファイルの時刻。
+	First, Last time.Time
+}
+
 type CaseFiles interface {
-	// RemoveOutputs deletes pahcer's latest outputs.
-	RemoveOutputs() error
+	// PendingOutputs は、まだどの実行にも移していない pahcer の出力を返す。
+	// なければ nil。
+	PendingOutputs() (*PendingOutputs, error)
 	// ArchiveOutputs は pahcer の最新の出力を実行の下へ移す。コピーしないので、
-	// 手間はファイルの大きさによらない。
+	// 手間はファイルの大きさによらない。既に出力を持つ実行にはエラーを返し、
+	// 何も上書きしない。
 	ArchiveOutputs(executionID string) error
 	// ReadInput returns "" when the file does not exist.
 	ReadInput(seed int) (string, error)

@@ -39,10 +39,17 @@ export function CaseView(props: CaseViewProps) {
       ? cases.data?.cases.find((c) => c.testCase.seed === props.seed)
       : undefined;
 
+  const outputOnly = cases.state === 'ready' && cases.data?.executionStats.execution.outputOnly;
+
   // Fixed width and right-aligned, so loading it moves nothing.
   const result = (
-    <span className={entry && entry.testCase.score <= 0 ? 'caseResult danger' : 'caseResult'}>
-      {entry
+    <span
+      className={
+        entry && !outputOnly && entry.testCase.score <= 0 ? 'caseResult danger' : 'caseResult'
+      }
+    >
+      {outputOnly && 'スコアなし'}
+      {entry && !outputOnly
         ? `${entry.testCase.score.toLocaleString()} (${entry.relativeScore.toFixed(2)}%) · ${formatExecutionTime(entry.testCase.executionTime)}`
         : ''}
     </span>

@@ -12,7 +12,6 @@ export function runCommand(
   return async () => {
     try {
       const result = await core.run({ freezeBestScores: false });
-      treeViewController.refresh();
 
       // ユースケースからのメッセージを表示
       for (const message of result.messages) {
@@ -22,6 +21,9 @@ export function runCommand(
       console.error(error);
       const errorMessage = error instanceof Error ? error.message : String(error);
       vscode.window.showErrorMessage(`実行に失敗しました: ${errorMessage}`);
+    } finally {
+      // 失敗しても、途中までの出力が新しい実行として増えていることがある。
+      treeViewController.refresh();
     }
   };
 }

@@ -21,7 +21,8 @@ export class TreeItemBuilder {
     const avgScore = executionStats.averageScore.toFixed(1);
     const avgRel = executionStats.averageRelativeScore.toFixed(2);
 
-    const label = `${time} - Avg: ${avgScore} (${avgRel}%)`;
+    const { outputOnly } = executionStats.execution;
+    const label = outputOnly ? `${time} - 出力のみ` : `${time} - Avg: ${avgScore} (${avgRel}%)`;
     const description =
       executionStats.execution.comment ||
       (executionStats.execution.tagName || '').replace('pahcer/', '');
@@ -38,7 +39,9 @@ export class TreeItemBuilder {
     }
 
     // Icon based on commit hash and AC status
-    if (executionStats.execution.commitHash) {
+    if (outputOnly) {
+      treeItem.iconPath = new vscode.ThemeIcon('debug-pause');
+    } else if (executionStats.execution.commitHash) {
       // Has commit hash - use git icon with appropriate color
       if (executionStats.waSeeds.length === 0) {
         treeItem.iconPath = new vscode.ThemeIcon(
@@ -83,6 +86,12 @@ export class TreeItemBuilder {
    * サマリーのTreeItemを生成
    */
   buildSummaryItem(executionStats: TreeExecutionStats): vscode.TreeItem {
+    if (executionStats.execution.outputOnly) {
+      const item = new vscode.TreeItem('pahcer が結果を書く前に終わったため、スコアはありません');
+      item.contextValue = 'summary';
+      item.iconPath = new vscode.ThemeIcon('info');
+      return item;
+    }
     const summaryLabel = `AC: ${executionStats.acCount}/${executionStats.caseCount}, Total Score: ${executionStats.totalScore.toLocaleString()}, Max Time: ${(executionStats.maxExecutionTime * 1000).toFixed(0)}ms`;
     const summaryItem = new vscode.TreeItem(summaryLabel, vscode.TreeItemCollapsibleState.None);
     summaryItem.contextValue = 'summary';
@@ -95,15 +104,19 @@ export class TreeItemBuilder {
    * @param testCase テストケース
    * @param relativeScore 相対スコア（%）
    * @param resultId 実行結果ID
+   * @param outputOnly スコアのない、出力だけの実行かどうか
    */
   buildTestCaseItem(
     testCase: TreeTestCase,
     relativeScore: number,
     resultId?: string,
+    outputOnly = false,
   ): vscode.TreeItem {
     const seedStr = String(testCase.seed).padStart(4, '0');
-    const label = `${seedStr}: ${testCase.score} (${relativeScore.toFixed(3)}%)`;
-    const description = `${(testCase.executionTime * 1000).toFixed(2)}ms`;
+    const label = outputOnly
+      ? seedStr
+      : `${seedStr}: ${testCase.score} (${relativeScore.toFixed(3)}%)`;
+    const description = outputOnly ? '' : `${(testCase.executionTime * 1000).toFixed(2)}ms`;
 
     const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
     item.contextValue = 'case';
@@ -128,6 +141,8 @@ export class TreeItemBuilder {
     if (!testCase.foundOutput) {
       item.iconPath = new vscode.ThemeIcon('question', new vscode.ThemeColor('testing.iconQueued'));
       item.tooltip = '出力ファイルが保存されていません';
+    } else if (outputOnly) {
+      item.iconPath = new vscode.ThemeIcon('file');
     } else if (testCase.score === 0 || testCase.errorMessage) {
       item.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
       item.tooltip = testCase.errorMessage || 'WA';

@@ -60,6 +60,9 @@ type NavigatorProps = {
 };
 
 function executionIcon(stats: TreeExecutionStats) {
+  if (stats.execution.outputOnly) {
+    return <IconQuestion color="muted" />;
+  }
   if (stats.waSeeds.length === 0) {
     return <IconCheck color="success" />;
   }
@@ -83,11 +86,15 @@ function buildRows(props: NavigatorProps): Row[] {
     for (const stats of props.tree.executionStatsList) {
       const id = stats.execution.id;
       const children = props.openExecutions.get(id);
+      const { outputOnly } = stats.execution;
       rows.push({
         key: id,
         depth: 0,
         icon: executionIcon(stats),
-        label: `${stats.execution.shortTitle}  ${stats.averageScore.toFixed(1)} (${stats.averageRelativeScore.toFixed(2)}%)`,
+        label: outputOnly
+          ? `${stats.execution.shortTitle}  出力のみ`
+          : `${stats.execution.shortTitle}  ${stats.averageScore.toFixed(1)} (${stats.averageRelativeScore.toFixed(2)}%)`,
+        tooltip: outputOnly ? 'pahcer が結果を書く前に終わったため、スコアはありません' : undefined,
         commitHash: stats.execution.commitHash,
         description: stats.execution.comment,
         focus: { kind: 'runs', anchor: id },
@@ -99,11 +106,13 @@ function buildRows(props: NavigatorProps): Row[] {
         rows.push({
           key: `${id}/${testCase.seed}`,
           depth: 1,
-          icon: caseIcon(testCase),
-          label: `${formatSeed(testCase.seed)}  ${testCase.score.toLocaleString()} (${relativeScore.toFixed(2)}%)`,
-          description: formatExecutionTime(testCase.executionTime),
+          icon: outputOnly ? <IconQuestion color="muted" /> : caseIcon(testCase),
+          label: outputOnly
+            ? formatSeed(testCase.seed)
+            : `${formatSeed(testCase.seed)}  ${testCase.score.toLocaleString()} (${relativeScore.toFixed(2)}%)`,
+          description: outputOnly ? undefined : formatExecutionTime(testCase.executionTime),
           tooltip: testCase.errorMessage || undefined,
-          failed: testCase.score <= 0 || Boolean(testCase.errorMessage),
+          failed: !outputOnly && (testCase.score <= 0 || Boolean(testCase.errorMessage)),
           focus: { kind: 'case', executionId: id, seed: testCase.seed },
           testCase: { executionId: id, seed: testCase.seed },
         });

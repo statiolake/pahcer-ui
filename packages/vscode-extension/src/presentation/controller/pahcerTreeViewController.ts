@@ -203,6 +203,7 @@ export class PahcerTreeViewController implements vscode.TreeDataProvider<PahcerT
         testCase,
         relativeScore,
         executionId,
+        executionCases.executionStats.execution.outputOnly,
       );
       const item = new PahcerTreeItem(
         builtItem.label as string,

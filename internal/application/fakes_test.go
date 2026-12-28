@@ -2,6 +2,7 @@ package application
 
 import (
 	"errors"
+	"time"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/domain"
 )
@@ -25,6 +26,8 @@ func (f *fakeExecutions) Upsert(e domain.Execution) error {
 	f.upserted = append(f.upserted, e)
 	return nil
 }
+
+func (f *fakeExecutions) ResultWrittenAt(string) (time.Time, error) { return time.Time{}, nil }
 
 type fakeTestCases struct {
 	items    []domain.TestCase
@@ -93,10 +96,7 @@ type fakeFiles struct {
 	stderr map[int]string
 }
 
-func (f fakeFiles) RemoveOutputs() error {
-	*f.log = append(*f.log, "removeOutputs")
-	return nil
-}
+func (f fakeFiles) PendingOutputs() (*PendingOutputs, error) { return nil, nil }
 func (f fakeFiles) ArchiveOutputs(id string) error {
 	*f.log = append(*f.log, "archive:"+id)
 	return nil

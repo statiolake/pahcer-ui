@@ -71,19 +71,41 @@ export class PahcerAdapter {
       clear: false,
     };
 
-    const execution = await vscode.tasks.executeTask(task);
-    await new Promise<void>((resolve, reject) => {
-      const disposable = vscode.tasks.onDidEndTaskProcess((event) => {
-        if (event.execution !== execution) {
-          return;
-        }
-        disposable.dispose();
-        if (event.exitCode) {
-          reject(new Error(`pahcer ${args[0]} が終了コード ${event.exitCode} で失敗しました`));
-        } else {
-          resolve();
-        }
-      });
-    });
+    // すぐ終わるタスクを逃さないよう、始める前から待ち受ける。プロセスを起動
+    // できなかったときは onDidEndTask だけが来る。
+    const ended = new Map<vscode.TaskExecution, number | undefined>();
+    let notify = () => {};
+    const record = (execution: vscode.TaskExecution, exitCode?: number) => {
+      if (!ended.has(execution)) {
+        ended.set(execution, exitCode);
+        notify();
+      }
+    };
+    const listeners = [
+      vscode.tasks.onDidEndTaskProcess((event) => record(event.execution, event.exitCode)),
+      vscode.tasks.onDidEndTask((event) => record(event.execution)),
+    ];
+    try {
+      const execution = await vscode.tasks.executeTask(task);
+      if (!ended.has(execution)) {
+        await new Promise<void>((resolve) => {
+          notify = () => {
+            if (ended.has(execution)) {
+              resolve();
+            }
+          };
+        });
+      }
+      // ターミナルを閉じて止めたときなどは終了コードがない。結果が書かれたかは
+      // コアが確かめるので、ここでは失敗と決めつけない。
+      const exitCode = ended.get(execution);
+      if (exitCode) {
+        throw new Error(`pahcer ${args[0]} が終了コード ${exitCode} で終わりました`);
+      }
+    } finally {
+      for (const listener of listeners) {
+        listener.dispose();
+      }
+    }
   }
 }

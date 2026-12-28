@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,7 +133,8 @@ func newRunFixture() *runFixture {
 	f.git = &fakeGit{log: &f.log, repository: true}
 	f.setting = &fakeSetting{}
 	f.config = maxConfig()
-	f.executions = &fakeExecutions{items: []domain.Execution{{ID: "new"}, {ID: "old"}}}
+	f.executions = &fakeExecutions{items: []domain.Execution{{ID: "old"}}}
+	f.pahcer.onRun = func() { f.executions.items = []domain.Execution{{ID: "new"}, {ID: "old"}} }
 	f.testCases = &fakeTestCases{items: []domain.TestCase{{ExecutionID: "new", Seed: 0, Score: 10}, {ExecutionID: "old", Seed: 0, Score: 99}}}
 	f.run = Run{
 		Pahcer:     f.pahcer,
@@ -142,6 +144,7 @@ func newRunFixture() *runFixture {
 		Executions: f.executions,
 		TestCases:  f.testCases,
 		Config:     f.config,
+		Running:    new(atomic.Bool),
 	}
 	return f
 }
@@ -161,7 +164,7 @@ func TestRunOrchestratesWithGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"removeOutputs", "commit", "run", "archive:new", "commit"}
+	want := []string{"commit", "run", "archive:new", "commit"}
 	if !slices.Equal(f.log, want) {
 		t.Errorf("log = %v", f.log)
 	}
@@ -255,7 +258,7 @@ func TestRunFailsWithoutExecution(t *testing.T) {
 	f := newRunFixture()
 	disabled := false
 	f.setting.value = &disabled
-	f.executions.items = nil
+	f.pahcer.onRun = nil
 	var precondition *PreconditionFailedError
 	if _, err := f.run.Handle(RunRequest{}); !errors.As(err, &precondition) {
 		t.Errorf("err = %v", err)

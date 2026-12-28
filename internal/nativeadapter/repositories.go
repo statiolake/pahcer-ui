@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,7 +42,12 @@ func resultDir(root, executionID string) string {
 	return filepath.Join(root, ".pahcer-ui", "results", "result_"+executionID)
 }
 
+// readResult は実行の結果を読む。実行がなければ fs.ErrNotExist を返す。出力だけの
+// 実行には pahcer の結果がないので、保存した出力から組み立てる。
 func readResult(root, executionID string) (resultJSON, error) {
+	if lastOutput, ok := domain.ParseOutputOnlyID(executionID); ok {
+		return outputOnlyResult(root, executionID, lastOutput)
+	}
 	path := resultPath(root, executionID)
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -60,6 +66,55 @@ func readResult(root, executionID string) (resultJSON, error) {
 		}
 	}
 	return result, nil
+}
+
+func outputOnlyResult(root, executionID string, lastOutput time.Time) (resultJSON, error) {
+	dir := resultDir(root, executionID)
+	if _, err := os.Stat(dir); err != nil {
+		return resultJSON{}, err
+	}
+	files, err := listCaseFiles(dir)
+	if err != nil {
+		return resultJSON{}, err
+	}
+	metadata, err := readExecutionMetadata(root, executionID)
+	if err != nil {
+		return resultJSON{}, err
+	}
+	startTime := lastOutput.Format(time.RFC3339)
+	result := resultJSON{StartTime: &startTime, Comment: &metadata.Comment, Cases: []resultCase{}}
+	for _, seed := range slices.Sorted(maps.Keys(files)) {
+		result.Cases = append(result.Cases, resultCase{Seed: &seed, Score: new(float64), ExecutionTime: new(float64), ErrorMessage: new(string)})
+	}
+	return result, nil
+}
+
+var seedFilePattern = regexp.MustCompile(`^(\d{4,})\.txt$`)
+
+// listCaseFiles は dir の out と err にあるケースのファイルを Seed ごとに返す。
+func listCaseFiles(dir string) (map[int][]fs.DirEntry, error) {
+	files := map[int][]fs.DirEntry{}
+	for _, name := range []string{"out", "err"} {
+		entries, err := os.ReadDir(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			match := seedFilePattern.FindStringSubmatch(entry.Name())
+			if match == nil || entry.IsDir() {
+				continue
+			}
+			seed, err := strconv.Atoi(match[1])
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", filepath.Join(dir, name, entry.Name()), err)
+			}
+			files[seed] = append(files[seed], entry)
+		}
+	}
+	return files, nil
 }
 
 // parseStartTime accepts pahcer's RFC 3339 and the local format the UI writes back.
@@ -96,31 +151,40 @@ func (r ExecutionRepository) FindByID(id string) (*domain.Execution, error) {
 	if err != nil {
 		return nil, fmt.Errorf("result %s: %w", id, err)
 	}
-	commitHash, err := r.commitHash(id)
+	metadata, err := readExecutionMetadata(r.Root, id)
 	if err != nil {
 		return nil, err
 	}
-	execution, err := domain.NewExecution(id, startTime, *result.Comment, result.TagName, commitHash)
+	execution, err := domain.NewExecution(id, startTime, *result.Comment, result.TagName, metadata.CommitHash)
 	if err != nil {
 		return nil, err
 	}
+	_, execution.OutputOnly = domain.ParseOutputOnlyID(id)
 	return &execution, nil
 }
 
 func (r ExecutionRepository) FindAll() ([]domain.Execution, error) {
-	entries, err := os.ReadDir(filepath.Join(r.Root, "pahcer", "json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return []domain.Execution{}, nil
+	ids := []string{}
+	collect := func(dir, suffix string, keep func(id string) bool) error {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, entry := range entries {
+			name, isResult := strings.CutPrefix(entry.Name(), "result_")
+			id, hasSuffix := strings.CutSuffix(name, suffix)
+			if isResult && hasSuffix && keep(id) {
+				ids = append(ids, id)
+			}
+		}
+		return nil
 	}
-	if err != nil {
+	isOutputOnly := func(id string) bool { _, ok := domain.ParseOutputOnlyID(id); return ok }
+	if err := collect(filepath.Join(r.Root, "pahcer", "json"), ".json", func(id string) bool { return !isOutputOnly(id) }); err != nil {
 		return nil, err
 	}
-	ids := []string{}
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasPrefix(name, "result_") && strings.HasSuffix(name, ".json") {
-			ids = append(ids, strings.TrimSuffix(strings.TrimPrefix(name, "result_"), ".json"))
-		}
+	if err := collect(filepath.Join(r.Root, ".pahcer-ui", "results"), "", isOutputOnly); err != nil {
+		return nil, err
 	}
 	slices.Sort(ids)
 	slices.Reverse(ids)
@@ -140,6 +204,13 @@ func (r ExecutionRepository) FindAll() ([]domain.Execution, error) {
 
 // Upsert rewrites only the fields it owns, keeping everything else pahcer wrote.
 func (r ExecutionRepository) Upsert(execution domain.Execution) error {
+	metadata := executionMetadata{CommitHash: execution.CommitHash}
+	metadataPath := filepath.Join(resultDir(r.Root, execution.ID), "meta", "execution.json")
+	if execution.OutputOnly {
+		// pahcer の結果がないので、コメントもこちらで持つ。
+		metadata.Comment = execution.Comment
+		return writeJSON(metadataPath, metadata)
+	}
 	path := resultPath(r.Root, execution.ID)
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -153,35 +224,51 @@ func (r ExecutionRepository) Upsert(execution domain.Execution) error {
 	if err := writeJSON(path, result); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(resultDir(r.Root, execution.ID), "meta", "execution.json"), map[string]string{"commitHash": execution.CommitHash})
+	return writeJSON(metadataPath, metadata)
 }
 
-// commitHash reads the current metadata file, then the legacy one.
-func (r ExecutionRepository) commitHash(id string) (string, error) {
-	dir := resultDir(r.Root, id)
+func (r ExecutionRepository) ResultWrittenAt(id string) (time.Time, error) {
+	info, err := os.Stat(resultPath(r.Root, id))
+	if err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
+}
+
+type executionMetadata struct {
+	CommitHash string `json:"commitHash"`
+	// Comment は出力だけの実行でだけ使う。それ以外では pahcer の結果が持つ。
+	Comment string `json:"comment,omitempty"`
+}
+
+// readExecutionMetadata reads the current metadata file, then the legacy one.
+func readExecutionMetadata(root, id string) (executionMetadata, error) {
+	dir := resultDir(root, id)
 	for _, path := range []string{filepath.Join(dir, "meta", "execution.json"), filepath.Join(dir, "meta.json")} {
 		content, err := os.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "", err
+			return executionMetadata{}, err
 		}
-		var metadata struct {
-			CommitHash string `json:"commitHash"`
-		}
+		var metadata executionMetadata
 		if err := json.Unmarshal(content, &metadata); err != nil {
-			return "", fmt.Errorf("%s: %w", path, err)
+			return executionMetadata{}, fmt.Errorf("%s: %w", path, err)
 		}
-		return metadata.CommitHash, nil
+		return metadata, nil
 	}
-	return "", nil
+	return executionMetadata{}, nil
 }
 
 // TestCaseSummaryQuery reads the cases of result_*.json.
 type TestCaseSummaryQuery struct{ Root string }
 
 func (q TestCaseSummaryQuery) FindByExecutionID(id string) ([]application.TreeTestCaseSummary, error) {
+	// 出力だけの実行にはスコアがないので、集計に含めるものがない。
+	if _, ok := domain.ParseOutputOnlyID(id); ok {
+		return []application.TreeTestCaseSummary{}, nil
+	}
 	result, err := readResult(q.Root, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []application.TreeTestCaseSummary{}, nil
@@ -422,13 +509,28 @@ func (r ComparisonConfigRepository) Upsert(config application.ComparisonConfig) 
 // CaseFiles manages tools/{in,out,err} and their archive under .pahcer-ui/results.
 type CaseFiles struct{ Root string }
 
-func (f CaseFiles) RemoveOutputs() error {
-	for _, dir := range []string{"out", "err"} {
-		if err := os.RemoveAll(filepath.Join(f.Root, "tools", dir)); err != nil {
-			return err
+func (f CaseFiles) PendingOutputs() (*application.PendingOutputs, error) {
+	files, err := listCaseFiles(filepath.Join(f.Root, "tools"))
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	pending := application.PendingOutputs{CaseCount: len(files)}
+	for _, entries := range files {
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err != nil {
+				return nil, err
+			}
+			written := info.ModTime()
+			if pending.First.IsZero() || written.Before(pending.First) {
+				pending.First = written
+			}
+			if written.After(pending.Last) {
+				pending.Last = written
+			}
 		}
 	}
-	return nil
+	return &pending, nil
 }
 
 func (f CaseFiles) ArchiveOutputs(executionID string) error {

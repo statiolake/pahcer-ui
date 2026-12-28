@@ -70,6 +70,7 @@ export function ComparisonView(props: ComparisonViewProps) {
 }
 
 function Chart(props: ComparisonViewProps & { ids: string[] }) {
+  const unscored = props.compared.filter((stats) => stats.execution.outputOnly).length;
   const data = useResource<ComparisonData | null>(
     `/api/comparison?executionIds=${props.ids.map(encodeURIComponent).join(',')}`,
     props.revision,
@@ -80,13 +81,28 @@ function Chart(props: ComparisonViewProps & { ids: string[] }) {
   if (data.state !== 'ready') {
     return <ViewMessage text="読み込み中…" />;
   }
+  if (unscored === props.ids.length) {
+    return (
+      <ViewMessage
+        text="スコアがありません"
+        detail="pahcer が結果を書く前に終わった実行です。ケースごとの出力は左の一覧から開けます。"
+      />
+    );
+  }
   return (
-    <ComparisonPanel
-      data={data.data}
-      selectedCount={props.ids.length}
-      onShowVisualizer={props.onOpenCase}
-      onError={props.onError}
-    />
+    <>
+      {unscored > 0 && (
+        <div className="notice">
+          出力のみの実行 {unscored} 件はスコアがないため、グラフと表には含まれません。
+        </div>
+      )}
+      <ComparisonPanel
+        data={data.data}
+        selectedCount={props.ids.length}
+        onShowVisualizer={props.onOpenCase}
+        onError={props.onError}
+      />
+    </>
   );
 }
 

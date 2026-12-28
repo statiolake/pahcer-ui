@@ -16,6 +16,8 @@ type TreeExecutionSummary struct {
 	Comment         string  `json:"comment"`
 	TagName         *string `json:"tagName"`
 	CommitHash      string  `json:"commitHash,omitempty"`
+	// OutputOnly の実行にはスコアがない。ケースのスコアは 0 だが、意味を持たない。
+	OutputOnly bool `json:"outputOnly,omitempty"`
 }
 
 type TreeTestCaseSummary struct {
@@ -223,6 +225,10 @@ func (t Tree) LoadSeedExecutions(seed int, order domain.SeedRunSortOrder) ([]Tre
 	runs := []domain.SeedRun{}
 	latest := ""
 	for _, execution := range snapshot.executions {
+		// Seed ごとの一覧はスコアを比べるもの。
+		if execution.OutputOnly {
+			continue
+		}
 		found, err := t.TestCases.FindByID(execution.ID, seed)
 		if err != nil {
 			return nil, err
@@ -267,6 +273,7 @@ func toSummary(e domain.Execution) TreeExecutionSummary {
 		Comment:         e.Comment,
 		TagName:         e.TagName,
 		CommitHash:      e.CommitHash,
+		OutputOnly:      e.OutputOnly,
 	}
 }
 

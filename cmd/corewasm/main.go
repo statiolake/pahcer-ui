@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 	_ "time/tzdata"
@@ -151,7 +152,7 @@ func newCore(root, workspaceName string, h host) *core {
 		pahcer:     pahcer,
 		tree:       application.Tree{Executions: executions, TestCases: testCases, Summaries: summaries, Config: config},
 		comparison: application.Comparison{Executions: executions, TestCases: testCases, Summaries: summaries, Configs: nativeadapter.ComparisonConfigRepository{Root: root}, Config: config},
-		run:        application.Run{Pahcer: pahcer, Git: git, Setting: settingPort{h}, Files: files, Executions: executions, TestCases: testCases, Config: config},
+		run:        application.Run{Pahcer: pahcer, Git: git, Setting: settingPort{h}, Files: files, Executions: executions, TestCases: testCases, Config: config, Running: new(atomic.Bool)},
 		initialize: application.Initialize{Tester: nativeadapter.TesterDownloader{Root: root}, GitIgnore: nativeadapter.GitIgnore{Root: root}, Pahcer: pahcer, Config: config, WorkspaceName: workspaceName},
 		source:     application.Source{Executions: executions, Git: git},
 		diff:       application.Diff{Executions: executions, Git: git},

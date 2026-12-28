@@ -292,6 +292,48 @@ func TestGit(t *testing.T) {
 	}
 }
 
+// コンテストのフォルダは、もっと大きなリポジトリの一部でもよい。
+func TestGitBelowTheRepositoryRoot(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repository := t.TempDir()
+	outer, g := Git{Root: repository}, Git{Root: filepath.Join(repository, "ahc001")}
+	writeFile(t, filepath.Join(repository, "ahc001/src/main.rs"), "one\n")
+	writeFile(t, filepath.Join(repository, "other/main.rs"), "one\n")
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "test@example.com"}, {"config", "user.name", "test"}, {"add", "."}, {"commit", "-qm", "init"}} {
+		if _, err := outer.git(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(repository, "other/main.rs"), "two\n")
+	if _, err := outer.git("add", "other"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := g.CommitAll("nothing new here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(repository, "ahc001/src/main.rs"), "two\n")
+	second, err := g.CommitAll("change")
+	if err != nil || second == first {
+		t.Fatalf("second = %s, %v", second, err)
+	}
+	changed, err := g.ChangedTextFiles(first, second)
+	if err != nil || len(changed) != 1 || changed[0] != "src/main.rs" {
+		t.Errorf("外の変更はコミットに入らない: %v, %v", changed, err)
+	}
+	if content, err := g.FileContentAt(second, "src/main.rs"); content != "two\n" || err != nil {
+		t.Errorf("content = %q, %v", content, err)
+	}
+	if patch, err := g.Patch(first, second, "src/main.rs"); err != nil || !strings.Contains(patch, "+two") {
+		t.Errorf("patch = %q, %v", patch, err)
+	}
+	if staged, err := outer.git("diff", "--cached", "--name-only"); err != nil || strings.TrimSpace(staged) != "other/main.rs" {
+		t.Errorf("外で用意した変更はそのまま残る: %q, %v", staged, err)
+	}
+}
+
 func TestPahcerRunFailureIncludesStderr(t *testing.T) {
 	bin := t.TempDir()
 	writeFile(t, filepath.Join(bin, "pahcer"), "#!/bin/sh\necho broken >&2\nexit 3\n")

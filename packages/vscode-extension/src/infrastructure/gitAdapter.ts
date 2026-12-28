@@ -20,25 +20,31 @@ export class GitAdapter {
     await this.git('add', '.');
     // 終了コード 1 は「変更がある」、それ以外は失敗。HEAD と比べる diff-index と
     // 違い、まだコミットのないリポジトリでも答えられる。
-    await this.git('diff', '--cached', '--quiet').catch(async (error: { code?: unknown }) => {
-      if (error.code !== 1) {
-        throw error;
-      }
-      await this.git('commit', '-m', message);
-    });
+    // ワークスペースはもっと大きなリポジトリの一部のことがある。その外の変更は、
+    // 数えることもコミットすることもしない。
+    await this.git('diff', '--cached', '--quiet', '--', '.').catch(
+      async (error: { code?: unknown }) => {
+        if (error.code !== 1) {
+          throw error;
+        }
+        await this.git('commit', '-m', message, '--', '.');
+      },
+    );
     return (await this.git('rev-parse', 'HEAD')).trim();
   }
+
+  // ファイルの名前はどれもワークスペースからの相対パスで扱う。
 
   async filesAt(commitHash: string): Promise<string[]> {
     return (await this.git('ls-tree', '-r', '--name-only', commitHash)).split('\n').filter(Boolean);
   }
 
   fileContentAt(commitHash: string, file: string): Promise<string> {
-    return this.git('show', `${commitHash}:${file}`);
+    return this.git('show', `${commitHash}:./${file}`);
   }
 
   async changedTextFiles(older: string, newer: string): Promise<string[]> {
-    return (await this.git('diff', '--numstat', older, newer))
+    return (await this.git('diff', '--numstat', '--no-renames', '--relative', older, newer))
       .split('\n')
       .map((line) => line.split('\t'))
       .filter((parts) => parts.length >= 3 && !(parts[0] === '-' && parts[1] === '-'))
@@ -46,6 +52,6 @@ export class GitAdapter {
   }
 
   patch(older: string, newer: string, file: string): Promise<string> {
-    return this.git('diff', '--no-ext-diff', older, newer, '--', file);
+    return this.git('diff', '--no-ext-diff', '--relative', older, newer, '--', file);
   }
 }

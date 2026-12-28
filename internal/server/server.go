@@ -180,7 +180,7 @@ func decode[T any](r *http.Request) (T, error) {
 }
 
 func (h *handler) routes() http.Handler {
-	mux := http.NewServeMux()
+	mux := h.dataRoutes()
 	page := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -195,7 +195,12 @@ func (h *handler) routes() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(appJS)
 	})
+	return h.guard(mux)
+}
 
+// dataRoutes はデータを扱う API。画面をどこから届けるかにはよらない。
+func (h *handler) dataRoutes() *http.ServeMux {
+	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", api(h.status))
 	mux.HandleFunc("PATCH /api/preferences", api(h.updatePreferences))
 	mux.HandleFunc("POST /api/initialize", api(h.handleInitialize))
@@ -258,7 +263,7 @@ func (h *handler) routes() http.Handler {
 	}))
 	mux.HandleFunc("GET /api/visualizer/frame", h.visualizerFrame)
 	mux.HandleFunc("GET /visualizer-resource/{name}", h.visualizerResource)
-	return h.guard(mux)
+	return mux
 }
 
 // guard admits only requests addressed to our loopback host (no DNS rebinding)

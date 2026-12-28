@@ -50,7 +50,10 @@ func readResult(root, executionID string) (resultJSON, error) {
 	if lastOutput, ok := domain.ParseOutputOnlyID(executionID); ok {
 		return outputOnlyResult(root, executionID, lastOutput)
 	}
-	path := resultPath(root, executionID)
+	return readResults.read(resultPath(root, executionID), parseResult)
+}
+
+func parseResult(path string) (resultJSON, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return resultJSON{}, err

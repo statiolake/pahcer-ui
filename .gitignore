@@ -8,3 +8,4 @@ node_modules
 /*.png
 packages/devhub-extension/bin/
 devhub-extension.tgz
+/release/

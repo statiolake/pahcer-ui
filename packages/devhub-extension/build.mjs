@@ -89,7 +89,14 @@ if (pack) {
       mkdirSync(dirname(join(stage, to)), { recursive: true });
       cpSync(join(here, from), join(stage, to), { recursive: true });
     };
-    put('manifest.json', 'manifest.json');
+    // 版は package.json の 1 か所にだけ書く。
+    const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+    const { name, title, ...rest } = read(join(here, 'manifest.json'));
+    const { version } = read(join(root, 'package.json'));
+    writeFileSync(
+      join(stage, 'manifest.json'),
+      `${JSON.stringify({ name, title, version, ...rest }, null, 2)}\n`,
+    );
     put('dist/toolchain.js', 'dist/toolchain.js');
     put('dist/ui.js', 'dist/ui.js');
     put('page', 'page');

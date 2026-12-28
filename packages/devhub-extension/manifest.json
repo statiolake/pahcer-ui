@@ -1,7 +1,6 @@
 {
   "name": "pahcer",
   "title": "Pahcer UI",
-  "version": "0.1.0",
   "apiVersion": 5,
   "command": {
     "part": "ui",

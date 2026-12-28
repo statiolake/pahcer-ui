@@ -301,6 +301,16 @@ func TestAttachFollowsARunOfAnotherProcess(t *testing.T) {
 	if state := a.finished(); state.ExecutionID != "x" {
 		t.Errorf("%+v", state)
 	}
+	// 終わってからつなぎ直しても、最後の実行がどうなったかがわかる。
+	if _, body := attach(t, folder).request(".", "GET", "/api/live", nil); !strings.Contains(body, `"executionId":"x"`) {
+		t.Errorf("%s", body)
+	}
+	// その次の実行も追う。
+	other.State.Running, other.State.ExecutionID = true, ""
+	record()
+	if _, body := a.request(".", "GET", "/api/live", nil); !strings.Contains(body, `"running":true`) {
+		t.Errorf("%s", body)
+	}
 
 	// 書き手がいなくなった記録は、いつまでも実行中とはみなさない。
 	other.State.Running = true

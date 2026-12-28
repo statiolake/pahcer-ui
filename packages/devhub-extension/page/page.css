@@ -8,17 +8,26 @@
   min-height: 0;
 }
 
-#root > dh-wait,
-#root > dh-failure,
 .page > dh-empty,
 .page > dh-wait,
 .page > dh-failure {
   flex: 1;
 }
 
+#root > dh-wait,
+#root > dh-failure {
+  flex: 1;
+}
+
 .top-bar {
   flex: none;
   border-bottom: var(--dh-hairline) solid var(--dh-line-soft);
+}
+
+/* ペインの角には DevHub の取っ手が重なるので、操作は左から並べて角を空けておく。 */
+.top-bar,
+.at-top {
+  padding-inline-end: calc(var(--dh-control-height-small) + 2 * var(--dh-inset));
 }
 
 .contest-name,
@@ -331,11 +340,6 @@
   align-items: center;
 }
 
-.versus-live > .change-bar,
-.versus-live > .change-counts {
-  grid-column: 1 / -1;
-}
-
 .change-bar {
   display: flex;
   gap: 1px;
@@ -367,13 +371,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- seed の一覧 ---- */
-
-.detail > .seeds,
-.case > .rows {
-  flex: 1 0 calc(8 * var(--dh-row-height));
-  margin-inline: 0;
+.versus-live > .change-bar,
+.versus-live > .change-counts {
+  grid-column: 1 / -1;
 }
+
+/* ---- seed の一覧 ---- */
 
 .seeds {
   display: flex;
@@ -381,6 +384,12 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+.detail > .seeds,
+.case > .rows {
+  flex: 1 0 calc(8 * var(--dh-row-height));
+  margin-inline: 0;
 }
 
 .seeds > .dh-segmented {
@@ -511,10 +520,6 @@
   gap: var(--dh-space-2);
 }
 
-.visualizer-form > .labelled {
-  flex: 1 1 200px;
-}
-
 /* ---- 欄 ---- */
 
 .run-options {
@@ -530,6 +535,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--dh-space-1);
+}
+
+.visualizer-form > .labelled {
+  flex: 1 1 200px;
 }
 
 .labelled > span:first-child {

@@ -360,6 +360,11 @@ export class PageSession {
 
   async #initialize(screen: Extract<Screen, { kind: 'init' }>): Promise<void> {
     const { form } = screen;
+    if (form.folder === '') {
+      const error = 'コンテストのフォルダを入力してください。';
+      this.#show({ ...screen, form: { ...form, error } });
+      return;
+    }
     this.#show({ ...screen, busy: true });
     try {
       await this.#core.request(form.folder, 'POST', '/contests');

@@ -41,12 +41,11 @@ export function initRequest(form: InitForm) {
 }
 
 export function initRegions(form: InitForm, cancellable: boolean): PageNode[] {
-  const ready = form.folder !== '';
   return [
     {
       type: 'markdown',
       id: 'initIntro',
-      text: '### コンテストを始める\n\npahcer の設定ファイルを作り、公式のテスターをダウンロードします。',
+      text: '### コンテストを始める\n\npahcer の設定ファイルを作り、公式のローカル版テスターをダウンロードします。フォルダは開いているフォルダからの場所で、`.` ならその中に直接作ります。問題名は省略するとフォルダの名前になり、テスターの URL はあとから自分で用意するなら省略できます。',
     },
     ...(form.error === ''
       ? []
@@ -59,21 +58,21 @@ export function initRegions(form: InitForm, cancellable: boolean): PageNode[] {
         {
           kind: 'text',
           id: 'folder',
-          label: 'フォルダ (. は開いているフォルダ)',
+          label: 'フォルダ',
           value: form.folder,
           placeholder: 'ahc001',
         },
         {
           kind: 'text',
           id: 'problemName',
-          label: '問題名 (空ならフォルダの名前)',
+          label: '問題名',
           value: form.problemName,
           placeholder: 'ahc001',
         },
         {
           kind: 'text',
           id: 'testerUrl',
-          label: 'ローカル版テスターの ZIP の URL (なくてもよい)',
+          label: 'テスターの URL',
           value: form.testerUrl,
           placeholder: 'https://img.atcoder.jp/ahc001/….zip',
         },
@@ -102,7 +101,7 @@ export function initRegions(form: InitForm, cancellable: boolean): PageNode[] {
         {
           kind: 'select',
           id: 'interactive',
-          label: 'インタラクティブ問題',
+          label: 'インタラクティブ',
           value: form.interactive,
           options: [
             { value: 'detect', label: 'テスターから判断' },
@@ -114,7 +113,6 @@ export function initRegions(form: InitForm, cancellable: boolean): PageNode[] {
           kind: 'button',
           action: 'initSubmit',
           label: '初期化',
-          ...(ready ? {} : { disabled: 'フォルダを入力してください' }),
         },
         ...(cancellable
           ? [{ kind: 'button', action: 'initCancel', label: 'キャンセル' } as const]

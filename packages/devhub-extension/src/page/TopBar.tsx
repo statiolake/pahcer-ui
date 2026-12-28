@@ -63,7 +63,6 @@ export function TopBar() {
         ]}
         onChange={(tab) => setView({ tab, openCase: null })}
       />
-      <span className="spring" />
       <RunControls />
       <IconButton
         icon="ellipsis"

@@ -85,7 +85,7 @@ type live struct {
 	scores   []domain.SeedScore
 	output   *os.File
 	timer    *time.Timer
-	// inherited は、自分では走らせていない間に見つけた、ほかのプロセスの実行。
+	// inherited は、最後の実行がほかのプロセスのものだったときの、その様子。
 	inherited *LiveState
 }
 
@@ -282,7 +282,8 @@ func (l *live) record(ended <-chan struct{}) {
 	}
 }
 
-// follow は、ほかのプロセスが走らせている実行を見つけ、様子が変わっていれば返す。
+// follow は、ほかのプロセスが走らせた実行の様子を取り込み、知らせるべき変化があれば
+// 返す。初めて見たときにもう終わっていた実行は、取り込むだけで知らせない。
 func (l *live) follow() (*LiveState, error) {
 	record, err := readLiveRecord(l.h.root)
 	l.mutex.Lock()
@@ -290,14 +291,11 @@ func (l *live) follow() (*LiveState, error) {
 	if err != nil || record == nil || l.state.Running {
 		return nil, err
 	}
-	// 見つけたときにもう終わっていた実行は、知らせるまでもない。
-	if l.inherited == nil && !record.State.Running {
-		return nil, nil
-	}
-	if l.inherited != nil && !l.inherited.Running {
-		return nil, nil
-	}
+	wasRunning := l.inherited != nil && l.inherited.Running
 	l.inherited = &record.State
+	if !record.State.Running && !wasRunning {
+		return nil, nil
+	}
 	return l.inherited, nil
 }
 

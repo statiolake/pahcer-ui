@@ -89,7 +89,7 @@ export function CaseView({ place }: { place: CasePlace }) {
 
   return (
     <div className="case">
-      <header className="detail-head">
+      <header className="detail-head at-top">
         <IconButton icon="arrow-left" label="戻る (q)" onClick={close} />
         <h1>Seed {seedLabel(seed)}</h1>
         {at < 0 ? null : (
@@ -111,7 +111,6 @@ export function CaseView({ place }: { place: CasePlace }) {
             </span>
           </>
         )}
-        <span className="spring" />
         {hasVisualizer ? (
           <span className="zoom">
             <IconButton icon="zoom-out" label="縮小" onClick={() => resize(-0.1)} />

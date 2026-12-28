@@ -11,8 +11,9 @@ import {
   signed,
 } from './format';
 import { act, request } from './link';
-import { Button, ChangeBar, ChangeCounts, IconButton, isWorse, Note } from './parts';
+import { Button, ChangeBar, ChangeCounts, IconButton, Note } from './parts';
 import { Figures } from './RunDetailView';
+import { isWorse } from './seeds';
 import { NARROW, useStore, useWidth } from './store';
 
 const PHASES = {

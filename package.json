@@ -266,6 +266,7 @@
     "build": "npm run check-types && npm run lint && node esbuild.js --production && node esbuild.webview.js --production && node esbuild.core.js && node esbuild.standalone.js",
     "standalone:build": "node esbuild.standalone.js",
     "standalone": "node esbuild.standalone.js && go run ./cmd/pahcer-ui",
+    "devhub:test": "esbuild packages/devhub-extension/test/*.test.ts --bundle --platform=node --format=esm --out-extension:.js=.mjs --outdir=packages/devhub-extension/dist/test --log-level=warning && node --test packages/devhub-extension/dist/test/*.mjs",
     "devhub:build": "node packages/devhub-extension/build.mjs --pack",
     "package": "vsce package --no-dependencies",
     "package:pre-release": "vsce package --no-dependencies --pre-release",

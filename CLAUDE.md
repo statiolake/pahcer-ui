@@ -32,7 +32,7 @@ pahcer は AtCoder Heuristic Contest (AHC) のローカルテスト並列実行�
 
 ## 現在の構成
 
-コアは Go で、VS Code 拡張とスタンドアロン版が同じコードを使います。**新しいロジックは Go 側に書き、両方の UI から呼びます。** 以降の「アーキテクチャ設計」以下の層の考え方は引き続き有効ですが、TypeScript のパスやコード例は移植前のものです。
+コアは Go で、VS Code 拡張、スタンドアロン版、DevHub の拡張機能が同じコードを使います。**新しいロジックは Go 側に書き、どの UI からも呼びます。** 以降の「アーキテクチャ設計」以下の層の考え方は引き続き有効ですが、TypeScript のパスやコード例は移植前のものです。
 
 ```
 internal/domain          純粋なビジネスルール
@@ -43,14 +43,21 @@ internal/nativeadapter   OS を使うアダプター。ファイル系は WASM �
 internal/server          スタンドアロン版のローカル HTTP サーバー (画面を埋め込む)
 internal/resident, internal/macapp, cmd/pahcer-ui   スタンドアロン版の常駐アプリとウィンドウ
 cmd/corewasm             VS Code 拡張向けの WASM エントリ
+cmd/pahcer-core          DevHub の拡張機能に同梱するコア。標準入出力の JSON の行で話す
+                         (internal/server/attach.go。扱う API はスタンドアロン版と同じもの)
 cmd/coredump             実データでの比較用
 packages/vscode-extension   VS Code 拡張。コアは src/core/pahcerCore.ts 経由で呼ぶ
 packages/standalone/src/renderer   スタンドアロン版の画面
-packages/protocol        両 UI が使う JSON の型
+packages/devhub-extension   DevHub の拡張機能。画面は DevHub のデザインで作り、ほかの画面とは共通にしない
+  src/toolchain            ワークスペースの側で動き、pahcer-core を起動する
+  src/ui                   ページを組み立て、コアと画面の間をつなぐ
+  src/page                 ページの枠の中 (React)。部品と色は DevHub のもの (dh-*、--dh-*) だけを使う
+packages/protocol        すべての UI が使う JSON の型
 ```
 
 - テスト: `npm test` (`go test ./...`)。コアの同じテストを拡張と同じ WASM でも動かすには `npm run test:wasm`。WASM とネイティブの一致は `scripts/compareWasm.ts` で確認できます。
 - renderer を変更したら `npm run standalone:build` で `internal/server/assets/app.js` を更新してコミットします。
+- DevHub の拡張機能は `npm run devhub:build` で `devhub-extension.tgz` になります。画面側のテストは `npm run devhub:test`。`packages/devhub-extension/api/devhub.d.ts` は DevHub が配る API の型の写しで、手で変えません。
 - 拡張のビルドには Go が必要です (`esbuild.core.js`)。
 - 浮動小数: 積のあとに加算する箇所は `float64()` で丸めます。arm64 の FMA 融合で WASM と結果が変わるためです。
 

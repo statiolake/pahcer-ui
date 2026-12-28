@@ -1,5 +1,5 @@
 /** 画面のあちこちで使う小さな部品。見た目はすべて DevHub のもの。 */
-import type { OverviewDifference, SeedChange } from '@pahcer/protocol/overview';
+import type { OverviewDifference } from '@pahcer/protocol/overview';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 export function Icon({ name }: { name: string }) {
@@ -155,7 +155,3 @@ export function ChangeCounts({ difference }: { difference: OverviewDifference })
     </span>
   );
 }
-
-export const isWorse = (change: SeedChange): boolean => change === 'worse' || change === 'failed';
-export const isBetter = (change: SeedChange): boolean =>
-  change === 'better' || change === 'recovered';

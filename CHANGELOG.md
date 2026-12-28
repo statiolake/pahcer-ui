@@ -6,6 +6,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+### Added
+
+- DevHub の拡張機能。直前の実行とベストとの差、悪くなった seed、実行中の途中経過をまとめて見られる
+
 ### Changed
 
 - 標準エラーの変数（`$name = value`）を、先頭と末尾の 100 行ずつではなくファイル全体から読み取る。以前の版で実行した結果の値は変わらない

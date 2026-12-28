@@ -186,7 +186,13 @@ export function HistoryRow(props: { run: OverviewRun; title: string; compared: b
     return (
       <span className="dh-row-text">
         <span className="dh-row-title">{title}</span>
-        <span className="dh-row-subtitle">途中で終わった実行（出力のみ）</span>
+        {execution.problem === undefined ? (
+          <span className="dh-row-subtitle">途中で終わった実行（出力のみ）</span>
+        ) : (
+          <span className="dh-row-subtitle bad" title={execution.problem}>
+            結果を読めません
+          </span>
+        )}
       </span>
     );
   }

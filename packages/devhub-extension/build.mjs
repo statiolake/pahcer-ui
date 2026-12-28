@@ -1,10 +1,20 @@
 // DevHub の拡張機能を作る。`--pack` を付けると、リリースに載せる
 // devhub-extension.tgz まで作る。
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -85,23 +95,29 @@ if (pack) {
     put('page', 'page');
     put('dist/page/page.js', 'page/page.js');
     put('bin', 'bin');
-    const tar = join(root, 'devhub-extension.tar');
     // 中身が同じなら同じファイルになるように、順番と持ち主と時刻をそろえる。
-    execFileSync('tar', [
-      '--sort=name',
-      '--owner=0',
-      '--group=0',
-      '--numeric-owner',
-      '--mtime=@0',
-      '-C',
-      stage,
-      '-cf',
-      tar,
-      '.',
-    ]);
-    execFileSync('gzip', ['-nf', '-S', '.gz', tar]);
-    cpSync(`${tar}.gz`, join(root, 'devhub-extension.tgz'));
-    rmSync(`${tar}.gz`);
+    const entries = readdirSync(stage, { recursive: true }).sort();
+    for (const entry of entries) {
+      utimesSync(join(stage, entry), 0, 0);
+    }
+    const isGNU = execFileSync('tar', ['--version'], { encoding: 'utf8' }).includes('GNU');
+    const tar = join(root, 'devhub-extension.tar');
+    execFileSync(
+      'tar',
+      [
+        ...(isGNU
+          ? ['--format=ustar', '--owner=0', '--group=0', '--numeric-owner']
+          : ['--format=ustar', '--uid=0', '--gid=0', '--uname=', '--gname=']),
+        '--no-recursion',
+        '-cf',
+        tar,
+        ...entries,
+      ],
+      // macOS の tar は、拡張属性があると ._ で始まるファイルを混ぜる。
+      { cwd: stage, env: { ...process.env, COPYFILE_DISABLE: '1' } },
+    );
+    writeFileSync(join(root, 'devhub-extension.tgz'), gzipSync(readFileSync(tar), { level: 9 }));
+    rmSync(tar);
     console.log(join(root, 'devhub-extension.tgz'));
   } finally {
     rmSync(stage, { recursive: true, force: true });

@@ -681,18 +681,11 @@
 
 @media (width < 340px) {
   .seed-row {
-    grid-template-columns: 3.2em minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 4em minmax(0, 1fr) minmax(0, 1fr);
   }
 
+  .seed-row > :nth-child(3),
   .seed-row > :last-child {
     display: none;
-  }
-
-  .all-seeds .seed-row > :nth-child(3) {
-    display: none;
-  }
-
-  .all-seeds .seed-row > :last-child {
-    display: block;
   }
 }

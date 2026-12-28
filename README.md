@@ -66,6 +66,18 @@ pahcer-ui --no-window      # ウィンドウを開かず、ブラウザ用の UR
 
 開発時は `npm run standalone -- path/to/contest` で、画面をビルドしてから起動できます。画面のバンドルは `internal/server/assets/app.js` にコミットされています。`packages/standalone/src/renderer` を変更したら `npm run standalone:build` で更新してください。
 
+## DevHub の拡張機能
+
+DevHub の中で、テストの実行、結果の比較、ビジュアライザの表示ができます。macOS と Linux のほか、コンテナーや ssh の先のワークスペースでも動きます。`pahcer` は、ワークスペースのある側の PATH に必要です。
+
+- DevHub の設定の「拡張機能」で `statiolake/pahcer-ui` と版を指定してインストールします (`devhub-extension.tgz` の付いたリリースが必要です)。
+- 開くフォルダは、コンテストのフォルダでも、その上のフォルダでもかまいません。いくつかあれば、左上の名前から切り替えます。
+- 信頼していないフォルダでは何も実行しません。
+- ケースを開いているときは、`j` と `k` で次と前の seed へ移り、`q` で戻ります。
+- 実行中にページを閉じても、実行は最後まで続きます。開き直すと続きが見えます。
+
+`npm run devhub:build` (Go が必要) でリポジトリの直下に `devhub-extension.tgz` ができます。リリースのタグは `packages/devhub-extension/manifest.json` の `version` に `v` を付けたものにします。
+
 ## ディレクトリ構造
 
 ```

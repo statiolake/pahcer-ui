@@ -1,6 +1,9 @@
-import type { RunDetailSeed } from '@pahcer/protocol/overview';
+import type { RunDetailSeed, SeedChange } from '@pahcer/protocol/overview';
 import type { SeedColumn, SeedFilter, SeedSort } from '../shared/messages';
-import { isBetter, isWorse } from './parts';
+
+export const isWorse = (change: SeedChange): boolean => change === 'worse' || change === 'failed';
+export const isBetter = (change: SeedChange): boolean =>
+  change === 'better' || change === 'recovered';
 
 /** 比べる相手からの相対スコアの変化。相手がなければ null。 */
 export function changeOf(seed: RunDetailSeed): number | null {

@@ -135,12 +135,19 @@ export class PageSession {
   }
 
   async runFromCommand(): Promise<void> {
-    if (this.#screen.kind !== 'main') {
-      this.#page.reveal();
+    this.#page.reveal();
+    const { kind } = this.#screen;
+    if (kind !== 'main' && kind !== 'diff' && kind !== 'source') {
+      this.#ctx.ui.notify('info', 'まだ実行できません。Pahcer のページの案内に従ってください。');
       return;
     }
     try {
-      await this.#run({});
+      if ((await this.#run({})) !== null) {
+        this.#views.set(this.#root, { ...this.#view, tab: 'runs', runId: '', openCase: null });
+        await this.#visualize(null);
+        this.#backToMain();
+        this.#sendStart();
+      }
     } catch (error) {
       this.#report(error);
     }

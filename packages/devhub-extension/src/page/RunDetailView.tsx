@@ -17,19 +17,10 @@ import {
 import { Failed } from './LiveRun';
 import { act, request } from './link';
 import { type MenuEntry, openMenu } from './menu';
-import {
-  Button,
-  ChangeBar,
-  ChangeCounts,
-  Icon,
-  IconButton,
-  isWorse,
-  Note,
-  Segmented,
-} from './parts';
+import { Button, ChangeBar, ChangeCounts, Icon, IconButton, Note, Segmented } from './parts';
 import { runMenu } from './RunsView';
 import { Rows } from './rows';
-import { arrangeSeeds, changeOf, countSeeds } from './seeds';
+import { arrangeSeeds, changeOf, countSeeds, isWorse } from './seeds';
 import { NARROW, useDetail, useStore, useWidth } from './store';
 
 export function RunDetailView({ run }: { run: OverviewRun }) {
@@ -80,9 +71,7 @@ export function RunDetailView({ run }: { run: OverviewRun }) {
       )}
       {messages.length === 0 ? null : <p className="dh-caption">{messages.join('・')}</p>}
       {execution.outputOnly ? (
-        <p className="dh-message">
-          pahcer がスコアを書く前に終わった実行です。終わっていたケースの出力だけが残っています。
-        </p>
+        <OutputOnly problem={execution.problem} />
       ) : (
         <Figures
           averageScore={run.averageScore}
@@ -107,6 +96,25 @@ export function RunDetailView({ run }: { run: OverviewRun }) {
         </>
       ) : null}
     </div>
+  );
+}
+
+function OutputOnly({ problem }: { problem: string | undefined }) {
+  if (problem === undefined) {
+    return (
+      <p className="dh-message">
+        pahcer がスコアを書く前に終わった実行です。終わっていたケースの出力だけが残っています。
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="dh-message" data-tone="warning">
+        pahcer
+        の結果のファイルを読めないため、スコアを出せません。次のファイルを直すか消してください。
+      </p>
+      <pre className="output-tail dh-selectable">{problem}</pre>
+    </>
   );
 }
 
@@ -284,29 +292,31 @@ function SeedTable({ detail }: { detail: RunDetail }) {
         />
       )}
       <div className="seed-row seed-head">
-        {COLUMNS.map(({ column, label, title, descendingFirst }) => {
-          const sorted = view.sort.column === column;
-          return (
-            <button
-              key={column}
-              type="button"
-              className="dh-hit"
-              data-column={column}
-              title={title ?? `${label}の順に並べる`}
-              onClick={() =>
-                setView({
-                  sort: {
-                    column,
-                    descending: sorted ? !view.sort.descending : descendingFirst === true,
-                  },
-                })
-              }
-            >
-              {label}
-              {sorted ? <Icon name={view.sort.descending ? 'arrow-down' : 'arrow-up'} /> : null}
-            </button>
-          );
-        })}
+        {COLUMNS.filter(({ column }) => !outputOnly || column === 'seed').map(
+          ({ column, label, title, descendingFirst }) => {
+            const sorted = view.sort.column === column;
+            return (
+              <button
+                key={column}
+                type="button"
+                className="dh-hit"
+                data-column={column}
+                title={title ?? `${label}の順に並べる`}
+                onClick={() =>
+                  setView({
+                    sort: {
+                      column,
+                      descending: sorted ? !view.sort.descending : descendingFirst === true,
+                    },
+                  })
+                }
+              >
+                {label}
+                {sorted ? <Icon name={view.sort.descending ? 'arrow-down' : 'arrow-up'} /> : null}
+              </button>
+            );
+          },
+        )}
       </div>
       <Rows
         items={arranged}

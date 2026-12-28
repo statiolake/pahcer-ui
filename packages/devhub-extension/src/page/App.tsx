@@ -101,6 +101,9 @@ function Contest(props: {
         setView({ runId: '' });
       }
     }
+    if (!wasRunning.current && live.running) {
+      setFailure(null);
+    }
     wasRunning.current = live.running;
   }, [live, reload, setView]);
 

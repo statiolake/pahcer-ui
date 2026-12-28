@@ -2,11 +2,13 @@
 package nativeadapter
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -95,7 +97,7 @@ var seedFilePattern = regexp.MustCompile(`^(\d{4,})\.txt$`)
 func listCaseFiles(dir string) (map[int][]fs.DirEntry, error) {
 	files := map[int][]fs.DirEntry{}
 	for _, name := range []string{"out", "err"} {
-		entries, err := os.ReadDir(filepath.Join(dir, name))
+		entries, err := readDir(filepath.Join(dir, name))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -166,7 +168,7 @@ func (r ExecutionRepository) FindByID(id string) (*domain.Execution, error) {
 func (r ExecutionRepository) FindAll() ([]domain.Execution, error) {
 	ids := []string{}
 	collect := func(dir, suffix string, keep func(id string) bool) error {
-		entries, err := os.ReadDir(dir)
+		entries, err := readDir(dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -216,8 +218,11 @@ func (r ExecutionRepository) Upsert(execution domain.Execution) error {
 	if err != nil {
 		return err
 	}
+	// 数値は float64 にせず、書かれていたとおりに書き戻す。
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.UseNumber()
 	var result map[string]any
-	if err := json.Unmarshal(content, &result); err != nil {
+	if err := decoder.Decode(&result); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	result["comment"] = execution.Comment
@@ -243,22 +248,44 @@ type executionMetadata struct {
 
 // readExecutionMetadata reads the current metadata file, then the legacy one.
 func readExecutionMetadata(root, id string) (executionMetadata, error) {
-	dir := resultDir(root, id)
-	for _, path := range []string{filepath.Join(dir, "meta", "execution.json"), filepath.Join(dir, "meta.json")} {
-		content, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return executionMetadata{}, err
-		}
-		var metadata executionMetadata
-		if err := json.Unmarshal(content, &metadata); err != nil {
-			return executionMetadata{}, fmt.Errorf("%s: %w", path, err)
-		}
-		return metadata, nil
+	path := filepath.Join(resultDir(root, id), "meta", "execution.json")
+	content, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		legacy, err := readLegacyMetadata(root, id)
+		return executionMetadata{CommitHash: legacy.CommitHash}, err
 	}
-	return executionMetadata{}, nil
+	if err != nil {
+		return executionMetadata{}, err
+	}
+	var metadata executionMetadata
+	if err := json.Unmarshal(content, &metadata); err != nil {
+		return executionMetadata{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return metadata, nil
+}
+
+// legacyMetadata は、古い版が実行ごとに 1 つ書いていた meta.json。今は書かない。
+type legacyMetadata struct {
+	CommitHash string                  `json:"commitHash"`
+	Analysis   map[string]caseAnalysis `json:"analysis"`
+}
+
+// readLegacyMetadata は meta.json を読む。なければ空を返す。壊れた meta.json は
+// 作り直す手段がなく、結果そのものは読めるので、記録に残して読めた分だけを使う。
+func readLegacyMetadata(root, id string) (legacyMetadata, error) {
+	path := filepath.Join(resultDir(root, id), "meta.json")
+	content, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return legacyMetadata{}, nil
+	}
+	if err != nil {
+		return legacyMetadata{}, err
+	}
+	var legacy legacyMetadata
+	if err := json.Unmarshal(content, &legacy); err != nil {
+		log.Printf("%s の一部を読めないため、この実行のコミットや変数が表示されないことがあります: %v", path, err)
+	}
+	return legacy, nil
 }
 
 // TestCaseSummaryQuery reads the cases of result_*.json.
@@ -390,19 +417,12 @@ func (r TestCaseRepository) build(executionID string, c resultCase, legacy map[s
 }
 
 func (r TestCaseRepository) legacyAnalysis(executionID string) (map[string]caseAnalysis, error) {
-	path := filepath.Join(resultDir(r.Root, executionID), "meta.json")
-	content, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]caseAnalysis{}, nil
-	}
+	legacy, err := readLegacyMetadata(r.Root, executionID)
 	if err != nil {
 		return nil, err
 	}
-	var legacy struct {
-		Analysis map[string]caseAnalysis `json:"analysis"`
-	}
-	if err := json.Unmarshal(content, &legacy); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if legacy.Analysis == nil {
+		return map[string]caseAnalysis{}, nil
 	}
 	return legacy.Analysis, nil
 }
@@ -440,20 +460,29 @@ func (r PahcerConfigRepository) FindNormal() (*domain.PahcerConfig, error) {
 	startSeed := startSeedPattern.FindSubmatch(content)
 	endSeed := endSeedPattern.FindSubmatch(content)
 	objective := objectivePattern.FindSubmatch(content)
-	if problemName == nil || startSeed == nil || endSeed == nil || objective == nil {
-		return nil, fmt.Errorf("invalid pahcer config %s: missing required fields", path)
+	missing := []string{}
+	for _, field := range []struct {
+		name  string
+		match [][]byte
+	}{{"problem_name", problemName}, {"start_seed", startSeed}, {"end_seed", endSeed}, {"objective", objective}} {
+		if field.match == nil {
+			missing = append(missing, field.name)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%s から %s を読み取れません。ファイルを直してから、結果を更新してください", path, strings.Join(missing, ", "))
 	}
 	start, err := strconv.Atoi(string(startSeed[2]))
 	if err != nil {
-		return nil, fmt.Errorf("invalid pahcer config %s: %w", path, err)
+		return nil, fmt.Errorf("%s が不正です: %w", path, err)
 	}
 	end, err := strconv.Atoi(string(endSeed[2]))
 	if err != nil {
-		return nil, fmt.Errorf("invalid pahcer config %s: %w", path, err)
+		return nil, fmt.Errorf("%s が不正です: %w", path, err)
 	}
 	config, err := domain.NewPahcerConfig(string(problemName[1]), start, end, domain.Objective(strings.ToLower(string(objective[1]))))
 	if err != nil {
-		return nil, fmt.Errorf("invalid pahcer config %s: %w", path, err)
+		return nil, fmt.Errorf("%s が不正です: %w", path, err)
 	}
 	return &config, nil
 }
@@ -550,11 +579,11 @@ func (f CaseFiles) ArchiveOutputs(executionID string) error {
 // 別のディスクへのシンボリックリンクにしてあってもそのまま使える。既にある
 // ファイルは上書きしない。
 func moveEntries(source, destination string) error {
-	entries, err := os.ReadDir(source)
+	entries, err := readDir(source)
 	if err != nil {
 		return err
 	}
-	existing, err := os.ReadDir(destination)
+	existing, err := readDir(destination)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -583,7 +612,19 @@ func moveEntries(source, destination string) error {
 
 func copyEntry(from, to string, isDir bool) error {
 	if isDir {
-		return os.CopyFS(to, os.DirFS(from))
+		if err := os.MkdirAll(to, 0o755); err != nil {
+			return err
+		}
+		entries, err := readDir(from)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if err := copyEntry(filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name()), entry.IsDir()); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	source, err := os.Open(from)
 	if err != nil {
@@ -596,6 +637,20 @@ func copyEntry(from, to string, isDir bool) error {
 	}
 	_, err = io.Copy(target, source)
 	return errors.Join(err, target.Close())
+}
+
+// readDir は os.ReadDir と同じく、dir の中身を名前順に返す。os.ReadDir と、それを
+// 使う os.DirFS は、Windows の Node 上の WASM では O_DIRECTORY がなく失敗するので
+// 使わない。
+func readDir(dir string) ([]fs.DirEntry, error) {
+	file, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	entries, err := file.ReadDir(-1)
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries, err
 }
 
 func readIfExists(path string) (string, error) {

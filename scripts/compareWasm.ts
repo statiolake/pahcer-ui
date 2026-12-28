@@ -3,11 +3,15 @@
 // usage: node dist/compareWasm.js <workspace> <coredump binary> <dist dir>
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createCoreCall, startCore } from '../packages/vscode-extension/src/core/loadCore';
 
 async function main() {
   const [workspace, binary, dist] = process.argv.slice(2);
+  // Windows の Node には O_DIRECTORY がない。それでも動くことを、ここで確かめる。
+  const { O_DIRECTORY: _, ...constants } = fs.constants;
+  (globalThis as { fs?: unknown }).fs = { ...fs, constants };
   const started = performance.now();
   await startCore(path.resolve(dist));
   console.log(`start: ${(performance.now() - started).toFixed(0)}ms`);

@@ -119,6 +119,18 @@ func TestArchiveFollowsLinkedOutputDirectory(t *testing.T) {
 }
 
 // 抜粋は、全体を読んだときと同じ変数を返し、大きなファイルでも一定量しか読まない。
+func TestCopyEntryCopiesDirectories(t *testing.T) {
+	from, to := t.TempDir(), filepath.Join(t.TempDir(), "to")
+	writeFile(t, filepath.Join(from, "a.txt"), "a")
+	writeFile(t, filepath.Join(from, "sub", "b.txt"), "b")
+	if err := copyEntry(from, to, true); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(to, "sub", "b.txt")); string(content) != "b" || err != nil {
+		t.Errorf("content = %q, %v", content, err)
+	}
+}
+
 func TestReadExcerpt(t *testing.T) {
 	files := CaseFiles{Root: t.TempDir()}
 	path := files.Path(application.CaseFileError, "e", 1)
@@ -171,6 +183,63 @@ func TestTestCaseAnalysisRoundTripAndLegacy(t *testing.T) {
 	}
 	if found, err := repository.FindByID("e", 3); found != nil || err != nil {
 		t.Errorf("missing = %+v, %v", found, err)
+	}
+}
+
+func TestBrokenLegacyMetadataHidesOnlyItself(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, resultPath(root, "e"), `{"start_time":"2026-01-01 00:00:00","comment":"","tag_name":null,"cases":[
+		{"seed":1,"score":5,"execution_time":1,"error_message":""}]}`)
+	for content, commitHash := range map[string]string{
+		`{"commitHash":"old","anal`:            "",
+		`{"commitHash":"old","analysis":[1]}`:  "old",
+		`{"commitHash":"old","analysis":null}`: "old",
+	} {
+		writeFile(t, filepath.Join(resultDir(root, "e"), "meta.json"), content)
+		execution, err := ExecutionRepository{Root: root}.FindByID("e")
+		if err != nil || execution.CommitHash != commitHash {
+			t.Errorf("%s: execution = %+v, %v", content, execution, err)
+		}
+		if cases, err := (TestCaseRepository{Root: root}).FindByExecutionID("e"); err != nil || len(cases) != 1 {
+			t.Errorf("%s: cases = %+v, %v", content, cases, err)
+		}
+	}
+}
+
+func TestUpsertKeepsNumbersAsWritten(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, resultPath(root, "e"), `{"start_time":"2026-01-01 00:00:00","comment":"","total_score":12345678901234567891,"cases":[]}`)
+	if err := (ExecutionRepository{Root: root}).Upsert(domain.Execution{ID: "e", Comment: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(resultPath(root, "e"))
+	if err != nil || !strings.Contains(string(content), "12345678901234567891") || !strings.Contains(string(content), `"comment": "c"`) {
+		t.Errorf("content = %s, %v", content, err)
+	}
+}
+
+func newRepository(t *testing.T) Git {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	g := Git{Root: t.TempDir()}
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "test@example.com"}, {"config", "user.name", "test"}} {
+		if _, err := g.git(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return g
+}
+
+func TestCommitAllMakesTheFirstCommit(t *testing.T) {
+	g := newRepository(t)
+	if _, err := g.CommitAll("empty"); err == nil {
+		t.Error("a repository without commits or files has no hash to return")
+	}
+	writeFile(t, filepath.Join(g.Root, "main.rs"), "one\n")
+	hash, err := g.CommitAll("first")
+	if err != nil || len(hash) < 40 {
+		t.Errorf("hash = %q, %v", hash, err)
 	}
 }
 
@@ -332,12 +401,15 @@ func TestTesterDownload(t *testing.T) {
 	if _, err := (TesterDownloader{Root: t.TempDir()}).Download(serve(archive("../evil")).URL); err == nil {
 		t.Error("zip slip accepted")
 	}
+	if _, err := (TesterDownloader{Root: t.TempDir()}).Download(serve(archive(`..\evil`)).URL); err == nil {
+		t.Error("Windows zip slip accepted")
+	}
 }
 
 func TestVisualizerDownload(t *testing.T) {
 	requests := map[string]int{}
 	files := map[string]string{
-		"/x/vis.html":    `<script type="module">import init from "./vis.js"</script><link href="./style.css"><img src="https://other.example/a.png"><script src="./missing.js"></script>`,
+		"/x/vis.html":    `<script type="module">import init from "./vis.js"</script><link href="./style.css"><img src="https://other.example/a.png"><script src="./missing.js"></script><img src="./forbidden.png">`,
 		"/x/vis.js":      `import a from "./dep.js"`,
 		"/x/dep.js":      `// leaf`,
 		"/x/vis_bg.wasm": "wasm",
@@ -346,6 +418,10 @@ func TestVisualizerDownload(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests[r.URL.Path]++
 		content, ok := files[r.URL.Path]
+		if r.URL.Path == "/x/forbidden.png" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return

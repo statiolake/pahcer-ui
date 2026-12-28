@@ -86,6 +86,10 @@ func TestViewChartPerSeedAndAggregated(t *testing.T) {
 	if len(a) != 2 || a[0].Y != 20 || a[1].X != 2 || a[0].Variables["absScore"] != 10 {
 		t.Errorf("per seed = %+v", a)
 	}
+	// ツールチップには、入力の特徴量と標準エラーの変数も出す。
+	if a[0].Variables["N"] != 1 || a[0].Variables["$w"] != 7 {
+		t.Errorf("variables = %v", a[0].Variables)
+	}
 
 	view = BuildComparisonView(viewData(), ComparisonViewOptions{FeatureString: "N", XAxis: "N", YAxis: "avg(absScore)", SkipFailed: false})
 	a = view.Chart.Datasets[0].Data
@@ -121,10 +125,22 @@ func TestViewFilterAndSubRank(t *testing.T) {
 	if len(view.Chart.Datasets[0].Data) != 1 {
 		t.Errorf("chart = %+v", view.Chart.Datasets[0].Data)
 	}
-	// Seed 2 exists only in a, so the filtered seed sets differ.
+	// b は Seed 2 を実行していない。すべて残すフィルタは、フィルタなしと同じ結果になる。
+	all := BuildComparisonView(viewData(), ComparisonViewOptions{XAxis: "seed", YAxis: "absScore"}).Stats
 	view = BuildComparisonView(viewData(), ComparisonViewOptions{XAxis: "seed", YAxis: "absScore", Filter: "seed >= 0"})
+	for i, row := range view.Stats {
+		if row.FilteredCount != 3 || row.FailCount != all[i].FailCount || row.SubRank == nil || *row.SubRank != *all[i].Rank {
+			t.Errorf("row = %+v, want like %+v", row, all[i])
+		}
+	}
+	// スコアで決まるフィルタでは残る Seed が実行ごとに違うので、順位を比べられない。
+	view = BuildComparisonView(viewData(), ComparisonViewOptions{XAxis: "seed", YAxis: "absScore", Filter: "absScore >= 20"})
 	if view.Stats[0].SubRank != nil {
 		t.Errorf("subRank = %v", *view.Stats[0].SubRank)
+	}
+	view = BuildComparisonView(viewData(), ComparisonViewOptions{XAxis: "seed", YAxis: "absScore", Filter: "$w > 0"})
+	if len(view.EvaluationErrors) != 1 || view.Stats[0].FilteredCount != 1 || view.Stats[1].FilteredCount != 0 {
+		t.Errorf("view = %+v", view)
 	}
 }
 

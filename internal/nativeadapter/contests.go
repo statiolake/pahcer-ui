@@ -43,7 +43,7 @@ func FindContests(folder string) ([]string, error) {
 		if at.depth == contestMaxDepth {
 			continue
 		}
-		entries, err := os.ReadDir(filepath.Join(folder, at.path))
+		entries, err := readDir(filepath.Join(folder, at.path))
 		if at.path != "." && err != nil {
 			continue // 読めないフォルダがあっても、ほかのコンテストは見せる
 		}

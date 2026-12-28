@@ -216,7 +216,13 @@ export async function activate(context: vscode.ExtensionContext) {
     workspaceName,
     createCoreHost(workspaceRoot, appUIConfig),
   );
-  await vscodeUIContext.setPahcerStatus(await core.status());
+  try {
+    await vscodeUIContext.setPahcerStatus(await core.status());
+  } catch (error) {
+    // 設定ファイルが読めないときなど。ここで止めるとビューもコマンドも登録されず、
+    // 直したあとも使えない。理由はツリーが読み込みのたびに確かめて表示する。
+    console.error('Failed to check the pahcer status:', error);
+  }
 
   const controllers = await initializeControllers(context, appUIConfig, core);
 

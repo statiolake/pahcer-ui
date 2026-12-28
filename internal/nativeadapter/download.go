@@ -17,7 +17,8 @@ import (
 	"strings"
 )
 
-var errNotFound = errors.New("not found")
+// errUnavailable は、サーバーがそのファイルを渡さないと答えたことを表す。
+var errUnavailable = errors.New("unavailable")
 
 func fetch(target string) ([]byte, error) {
 	response, err := http.Get(target)
@@ -25,8 +26,9 @@ func fetch(target string) ([]byte, error) {
 		return nil, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("%s: %w", target, errNotFound)
+	switch response.StatusCode {
+	case http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		return nil, fmt.Errorf("%s: HTTP %d: %w", target, response.StatusCode, errUnavailable)
 	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: HTTP %d", target, response.StatusCode)
@@ -60,7 +62,9 @@ func (d TesterDownloader) Download(target string) (bool, error) {
 }
 
 func (d TesterDownloader) extract(file *zip.File) error {
-	if !filepath.IsLocal(file.Name) {
+	// WASM では filepath が "/" 区切りしか知らないので、Windows の区切りとドライブは
+	// ここで断る。
+	if !filepath.IsLocal(file.Name) || strings.ContainsAny(file.Name, `\:`) {
 		return fmt.Errorf("unsafe path in tester archive: %s", file.Name)
 	}
 	destination := filepath.Join(d.Root, file.Name)
@@ -130,7 +134,7 @@ func (v Visualizer) Dir() string { return filepath.Join(v.Root, ".pahcer-ui", "v
 
 // CachedHTML returns the cached page's name, or "" if there is none.
 func (v Visualizer) CachedHTML() (string, error) {
-	entries, err := os.ReadDir(v.Dir())
+	entries, err := readDir(v.Dir())
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -168,6 +172,9 @@ func (v Visualizer) Download(target string) (string, error) {
 // cached in a state that a failed download left incomplete.
 func (v Visualizer) fetchResource(resource *url.URL, depth int) error {
 	name := path.Base(resource.Path)
+	if strings.ContainsAny(name, `\:`) {
+		return fmt.Errorf("ビジュアライザのファイル名が不正です: %s", resource)
+	}
 	file := filepath.Join(v.Dir(), name)
 	if _, err := os.Stat(file); depth > visualizerMaxDepth || err == nil {
 		return nil
@@ -226,11 +233,12 @@ func (v Visualizer) fetchDependency(base *url.URL, reference string, depth int) 
 	return v.fetchOptional(dependency, depth+1)
 }
 
-// fetchOptional tolerates a 404: the published page references it too, so the
+// fetchOptional tolerates a missing file: the published page references it too, so the
 // page behaves the same as online. Anything else fails the download.
+// ストレージから直接配るサイトは、存在しないファイルに 404 ではなく 403 を返す。
 func (v Visualizer) fetchOptional(resource *url.URL, depth int) error {
 	err := v.fetchResource(resource, depth)
-	if errors.Is(err, errNotFound) {
+	if errors.Is(err, errUnavailable) {
 		log.Printf("visualizer: %v", err)
 		return nil
 	}

@@ -73,10 +73,11 @@ func (g Git) CommitAll(message string) (string, error) {
 	if _, err := g.git("add", "."); err != nil {
 		return "", err
 	}
-	// diff-index answers "there are changes" with exit code 1; other codes fail.
+	// 終了コード 1 は「変更がある」、それ以外は失敗。HEAD と比べる diff-index と
+	// 違い、まだコミットのないリポジトリでも答えられる。
 	// Root はもっと大きなリポジトリの一部のことがある。Root の外の変更は、
 	// 数えることもコミットすることもしない。
-	_, err := g.git("diff-index", "--quiet", "--cached", "HEAD", "--", ".")
+	_, err := g.git("diff", "--cached", "--quiet", "--", ".")
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1:

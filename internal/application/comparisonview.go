@@ -152,6 +152,15 @@ func (b *viewBuilder) seedVars(p seedPoint) expr.Vars {
 	return vars
 }
 
+// scalars は 1 ケース分の変数を、ツールチップに出す値の一覧にする。
+func scalars(vars expr.Vars) map[string]float64 {
+	values := make(map[string]float64, len(vars))
+	for name, vector := range vars {
+		values[name] = vector[0]
+	}
+	return values
+}
+
 func (b *viewBuilder) groupVars(group []seedPoint) expr.Vars {
 	column := func(value func(seedPoint) float64) []float64 {
 		values := make([]float64, len(group))
@@ -187,7 +196,9 @@ func (b *viewBuilder) groupVars(group []seedPoint) expr.Vars {
 
 // matchesFilter is true when there is no filter or it evaluates to 1. An
 // expression that does not parse matches nothing, and Validation says why.
-func (b *viewBuilder) matchesFilter(vars expr.Vars) bool {
+// 実行していない Seed (ran が false) に標準エラーの変数がないのは当たり前なので、
+// 評価できなくても知らせない。
+func (b *viewBuilder) matchesFilter(vars expr.Vars, ran bool) bool {
 	if b.filter == nil {
 		return true
 	}
@@ -196,7 +207,9 @@ func (b *viewBuilder) matchesFilter(vars expr.Vars) bool {
 	}
 	result, err := b.filter.Eval(vars)
 	if err != nil {
-		b.report(err)
+		if ran {
+			b.report(err)
+		}
 		return false
 	}
 	return len(result) > 0 && result[0] == 1
@@ -229,7 +242,7 @@ func (b *viewBuilder) points(result ComparisonResult, xAxis, yAxis expr.Expr) []
 		}
 		p := seedPoint{seed: seed, c: c, inputs: b.inputs[seed], stderr: b.data.StderrData[result.ID][seed]}
 		vars := b.seedVars(p)
-		if !b.matchesFilter(vars) {
+		if !b.matchesFilter(vars, true) {
 			continue
 		}
 		xResult, err := xAxis.Eval(vars)
@@ -259,13 +272,7 @@ func (b *viewBuilder) points(result ComparisonResult, xAxis, yAxis expr.Expr) []
 		case len(group):
 			for i, p := range group {
 				if isFinite(yResult[i]) {
-					points = append(points, ChartPoint{X: x, Y: yResult[i], ResultID: result.ID, Seed: p.seed, Variables: map[string]float64{
-						"seed":     float64(p.seed),
-						"absScore": p.c.Score,
-						"relScore": p.c.RelativeScore,
-						"sec":      p.c.ExecutionTime,
-						"msec":     float64(p.c.ExecutionTime * 1000),
-					}})
+					points = append(points, ChartPoint{X: x, Y: yResult[i], ResultID: result.ID, Seed: p.seed, Variables: scalars(b.seedVars(p))})
 				}
 			}
 		case 1:
@@ -361,18 +368,17 @@ func (b *viewBuilder) stats() []ComparisonStatsRow {
 	return rows
 }
 
+// filteredSeeds は result に効くフィルタで残る Seed を返す。result がその Seed を
+// 実行していなければスコア 0 とみなす。フィルタがないときと同じく、失敗として数える。
 func (b *viewBuilder) filteredSeeds(result ComparisonResult, cases map[int]ComparisonCase) []int {
 	if b.filter == nil {
 		return b.data.Seeds
 	}
 	seeds := []int{}
 	for _, seed := range b.data.Seeds {
-		c, ok := cases[seed]
-		if !ok {
-			continue
-		}
-		p := seedPoint{seed: seed, c: c, inputs: b.inputs[seed], stderr: b.data.StderrData[result.ID][seed]}
-		if b.matchesFilter(b.seedVars(p)) {
+		c, ran := cases[seed]
+		vars := b.seedVars(seedPoint{seed: seed, c: c, inputs: b.inputs[seed], stderr: b.data.StderrData[result.ID][seed]})
+		if b.matchesFilter(vars, ran) {
 			seeds = append(seeds, seed)
 		}
 	}

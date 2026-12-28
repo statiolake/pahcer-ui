@@ -18,10 +18,11 @@ export class GitAdapter {
 
   async commitAll(message: string): Promise<string> {
     await this.git('add', '.');
-    // diff-index answers "there are changes" with exit code 1; others are failures.
+    // 終了コード 1 は「変更がある」、それ以外は失敗。HEAD と比べる diff-index と
+    // 違い、まだコミットのないリポジトリでも答えられる。
     // ワークスペースはもっと大きなリポジトリの一部のことがある。その外の変更は、
     // 数えることもコミットすることもしない。
-    await this.git('diff-index', '--quiet', '--cached', 'HEAD', '--', '.').catch(
+    await this.git('diff', '--cached', '--quiet', '--', '.').catch(
       async (error: { code?: unknown }) => {
         if (error.code !== 1) {
           throw error;

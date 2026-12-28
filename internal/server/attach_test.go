@@ -158,7 +158,7 @@ func TestAttachServesContestsBelowTheFolder(t *testing.T) {
 	if status, body = a.request(want[0].Root, "GET", "/api/overview", nil); status != 200 || !strings.Contains(body, `"runs":[]`) {
 		t.Errorf("%d %s", status, body)
 	}
-	if status, body = a.request("ahc002", "GET", "/api/overview", nil); status != 500 || !strings.Contains(body, "missing required fields") {
+	if status, body = a.request("ahc002", "GET", "/api/overview", nil); status != 500 || !strings.Contains(body, "problem_name, start_seed, end_seed, objective を読み取れません") {
 		t.Errorf("壊れた設定は理由を返す: %d %s", status, body)
 	}
 	if status, _ = a.request("../x", "GET", "/api/overview", nil); status != 400 {

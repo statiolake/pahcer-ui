@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -292,7 +293,7 @@ func (r Run) commitResults(execution domain.Execution, result *RunResult) error 
 	if err != nil {
 		return err
 	}
-	message := fmt.Sprintf("Results - %d cases, total score: %v, avg: %.2f", stats.CaseCount, stats.TotalScore, stats.AverageScore)
+	message := fmt.Sprintf("Results - %d cases, total score: %s, avg: %.2f", stats.CaseCount, strconv.FormatFloat(stats.TotalScore, 'f', -1, 64), stats.AverageScore)
 	hash, err := r.Git.CommitAll(message)
 	if err != nil {
 		result.Messages = append(result.Messages, fmt.Sprintf("結果コミット作成に失敗しました: %v", err))

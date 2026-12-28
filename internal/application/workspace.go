@@ -205,25 +205,32 @@ type Diff struct {
 
 // Resolve orders two executions by time. Editors with their own diff UI use
 // this directly; others call Load.
+// ソースの記録がない実行は比べようがないので数えない。比較のために 3 つ以上選んで
+// いても、記録があるのが 2 つなら、その 2 つの差分を出せる。
 func (d Diff) Resolve(executionIDs []string) (ResolvedDiff, error) {
+	found := 0
 	executions := []domain.Execution{}
 	for _, id := range executionIDs {
 		execution, err := d.Executions.FindByID(id)
 		if err != nil {
 			return ResolvedDiff{}, err
 		}
-		if execution != nil {
+		if execution == nil {
+			continue
+		}
+		found++
+		if execution.CommitHash != "" {
 			executions = append(executions, *execution)
 		}
 	}
 	if len(executions) != 2 {
+		if found == 2 {
+			return ResolvedDiff{Status: DiffMissingCommitHash}, nil
+		}
 		return ResolvedDiff{Status: DiffInvalidSelection}, nil
 	}
 	slices.SortStableFunc(executions, func(a, b domain.Execution) int { return cmp.Compare(a.StartTime.UnixMilli(), b.StartTime.UnixMilli()) })
 	older, newer := executions[0], executions[1]
-	if older.CommitHash == "" || newer.CommitHash == "" {
-		return ResolvedDiff{Status: DiffMissingCommitHash}, nil
-	}
 	return ResolvedDiff{
 		Status: DiffShown,
 		Older:  &DiffSide{CommitHash: older.CommitHash, Title: older.TitleWithHash()},

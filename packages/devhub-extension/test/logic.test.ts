@@ -31,7 +31,7 @@ const seeds = [
 test('悪くなった seed を、悪い順に並べる', () => {
   const order = (sorted: RunDetailSeed[]) => sorted.map((one) => one.seed);
   const sort = { column: 'change', descending: false } as const;
-  assert.deepEqual(order(arrangeSeeds(seeds, 'worse', sort)), [2, 1]);
+  assert.deepEqual(order(arrangeSeeds(seeds, 'worse', sort)), [1]);
   assert.deepEqual(order(arrangeSeeds(seeds, 'all', sort)), [2, 1, 3, 4, 0]);
   assert.equal(countSeeds(seeds, 'failed'), 1);
 });

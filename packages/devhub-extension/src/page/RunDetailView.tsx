@@ -1,7 +1,7 @@
 /** 1 つの実行。前回とベストに比べてどうか、どの seed が悪くなったかを見せる。 */
 import type { OverviewDifference, OverviewRun, RunDetail } from '@pahcer/protocol/overview';
 import { useMemo } from 'react';
-import type { SeedColumn, SeedFilter } from '../shared/messages';
+import type { SeedFilter } from '../shared/messages';
 import {
   milliseconds,
   relative,
@@ -14,13 +14,14 @@ import {
   signed,
   startedAt,
 } from './format';
-import { Failed } from './LiveRun';
+import { OpenLog } from './LiveRun';
 import { act, request } from './link';
 import { type MenuEntry, openMenu } from './menu';
 import { Button, ChangeBar, ChangeCounts, Icon, IconButton, Note, Segmented } from './parts';
 import { runMenu } from './RunsView';
 import { Rows } from './rows';
-import { arrangeSeeds, changeOf, countSeeds, isWorse } from './seeds';
+import { COLUMNS, SeedCells } from './SeedCells';
+import { arrangeSeeds, countSeeds } from './seeds';
 import { NARROW, useDetail, useStore, useWidth } from './store';
 
 export function RunDetailView({ run }: { run: OverviewRun }) {
@@ -29,30 +30,30 @@ export function RunDetailView({ run }: { run: OverviewRun }) {
   const { execution } = run;
   const detail = useDetail(execution.id, view.base);
   const narrow = useWidth() < NARROW;
-  const messages = live.executionId === execution.id ? (live.messages ?? []) : [];
 
   return (
     <div className="detail">
       <header className="detail-head">
-        {narrow ? (
-          <Button
-            kind="quiet"
-            title="これまでの実行から選ぶ"
-            onClick={() => setView({ historyOpen: true })}
-          >
-            <span className="run-title">{startedAt(execution)}</span>
-            <Icon name="chevron-down" />
-          </Button>
-        ) : (
-          <h1>{startedAt(execution)}</h1>
-        )}
-        {run.isBest ? (
-          <span className="dh-flag" title="同じ seed の実行の中で、相対スコアの平均が最も高い">
-            ベスト
-          </span>
-        ) : null}
-        <span className="dh-caption">{seedRange(run)}</span>
-        <span className="spring" />
+        <div className="detail-name">
+          {narrow ? (
+            <Button
+              kind="quiet"
+              title="これまでの実行から選ぶ"
+              onClick={() => setView({ historyOpen: true })}
+            >
+              <span className="run-title">{startedAt(execution)}</span>
+              <Icon name="chevron-down" />
+            </Button>
+          ) : (
+            <h1>{startedAt(execution)}</h1>
+          )}
+          {run.isBest ? (
+            <span className="dh-flag" title="同じ seed の実行の中で、相対スコアの平均が最も高い">
+              ベスト
+            </span>
+          ) : null}
+          <span className="dh-caption">{seedRange(run)}</span>
+        </div>
         <IconButton
           icon="ellipsis"
           label="この実行への操作"
@@ -69,7 +70,11 @@ export function RunDetailView({ run }: { run: OverviewRun }) {
           }
         />
       )}
-      {messages.length === 0 ? null : <p className="dh-caption">{messages.join('・')}</p>}
+      {live.executionId === execution.id ? (
+        <OpenLog>
+          <span className="dh-caption">{live.messages?.join('・')}</span>
+        </OpenLog>
+      ) : null}
       {execution.outputOnly ? (
         <OutputOnly problem={execution.problem} />
       ) : (
@@ -138,7 +143,7 @@ export function Figures(props: {
       </div>
       <div>
         <dt>失敗</dt>
-        <dd className={props.failed > 0 ? 'bad' : undefined}>{props.failed}</dd>
+        <dd data-change={props.failed > 0 ? 'failed' : undefined}>{props.failed}</dd>
       </div>
       <div>
         <dt>ケース</dt>
@@ -221,7 +226,7 @@ function VersusRow(props: {
           {difference.commonSeeds === caseCount ? '' : `（共通の ${difference.commonSeeds} seed）`}
         </span>
       </span>
-      <strong className="versus-change" data-worse={change < 0 ? '' : undefined}>
+      <strong className="versus-change" data-change={change < 0 ? 'worse' : undefined}>
         {signed(change)}
       </strong>
       <span className="versus-score" title="平均スコアの変化">
@@ -234,15 +239,6 @@ function VersusRow(props: {
     </button>
   );
 }
-
-const COLUMNS: { column: SeedColumn; label: string; title?: string; descendingFirst?: boolean }[] =
-  [
-    { column: 'seed', label: 'Seed' },
-    { column: 'score', label: 'スコア', descendingFirst: true },
-    { column: 'relative', label: '相対' },
-    { column: 'change', label: '変化', title: '相対スコアの変化' },
-    { column: 'time', label: '時間', descendingFirst: true },
-  ];
 
 function SeedTable({ detail }: { detail: RunDetail }) {
   const store = useStore();
@@ -333,28 +329,9 @@ function SeedTable({ detail }: { detail: RunDetail }) {
             at,
           )
         }
-        render={(seed) => {
-          const change = changeOf(seed);
-          return (
-            <span className="seed-row">
-              <span>{seedLabel(seed.seed)}</span>
-              <span>
-                {outputOnly ? (
-                  ''
-                ) : seed.score > 0 ? (
-                  score(seed.score)
-                ) : (
-                  <Failed message={seed.errorMessage} />
-                )}
-              </span>
-              <span>{outputOnly ? '' : relative(seed.relativeScore)}</span>
-              <span data-worse={isWorse(seed.change) ? '' : undefined}>
-                {change === null ? '' : signed(change)}
-              </span>
-              <span className="time">{outputOnly ? '' : milliseconds(seed.executionTime)}</span>
-            </span>
-          );
-        }}
+        render={(seed) =>
+          outputOnly ? <span>{seedLabel(seed.seed)}</span> : <SeedCells seed={seed} />
+        }
       />
     </section>
   );

@@ -1,19 +1,10 @@
 /** 走っている実行の途中経過と、結果を残せなかった実行の理由。 */
-import { useEffect, useState } from 'react';
-import {
-  elapsed,
-  milliseconds,
-  relative,
-  relativeChange,
-  runName,
-  score,
-  seedLabel,
-  signed,
-} from './format';
+import { type ReactNode, useEffect, useState } from 'react';
+import { elapsed, relativeChange, runName, signed } from './format';
 import { act, request } from './link';
-import { Button, ChangeBar, ChangeCounts, IconButton, Note } from './parts';
+import { Button, ChangeBar, ChangeCounts, Icon, IconButton, Note } from './parts';
 import { Figures } from './RunDetailView';
-import { isWorse } from './seeds';
+import { COLUMNS, SeedCells } from './SeedCells';
 import { NARROW, useStore, useWidth } from './store';
 
 const PHASES = {
@@ -38,9 +29,10 @@ export function LiveRun() {
   return (
     <div className="detail">
       <header className="detail-head">
-        <h1 aria-live="polite">{live.stopping ? '停止中…' : PHASES[live.phase]}</h1>
-        <span className="dh-caption">{elapsed(now - live.startTimeMillis)}</span>
-        <span className="spring" />
+        <div className="detail-name">
+          <h1 aria-live="polite">{live.stopping ? '停止中…' : PHASES[live.phase]}</h1>
+          <span className="dh-caption">{elapsed(now - live.startTimeMillis)}</span>
+        </div>
         <PastRuns />
         <Button
           disabled={live.stopping}
@@ -82,31 +74,34 @@ export function LiveRun() {
           {versus === null ? null : (
             <div className="versus-live">
               <span>ここまでを前回（{runName(versus.base)}）と比べると</span>
-              <strong data-worse={relativeChange(versus) < 0 ? '' : undefined}>
+              <strong data-change={relativeChange(versus) < 0 ? 'worse' : undefined}>
                 {signed(relativeChange(versus))}
               </strong>
               <ChangeBar difference={versus} />
               <ChangeCounts difference={versus} />
             </div>
           )}
-          <h2>終わったばかりのケース</h2>
-          <div className="recent">
-            {recent.map((one) => (
-              <div key={one.seed} className="seed-row recent-row">
-                <span>{seedLabel(one.seed)}</span>
-                <span>
-                  {one.score > 0 ? score(one.score) : <Failed message={one.errorMessage} />}
+          <section className="recent" aria-label="終わったばかりのケース">
+            <h2>終わったばかりのケース</h2>
+            <div className="seed-row recent-head">
+              {COLUMNS.map(({ column, label, title }) => (
+                <span key={column} title={title}>
+                  {label}
                 </span>
-                <span>{relative(one.relativeScore)}</span>
-                <span data-worse={isWorse(one.change) ? '' : undefined}>{CHANGES[one.change]}</span>
-                <span className="time">{milliseconds(one.executionTime)}</span>
+              ))}
+            </div>
+            {recent.map((one) => (
+              <div key={one.seed} className="recent-row">
+                <SeedCells seed={one} />
               </div>
             ))}
-          </div>
+          </section>
         </>
-      ) : output.length === 0 ? null : (
+      ) : null}
+      {output.length === 0 ? null : (
         <pre className="output-tail dh-selectable">{output.join('\n')}</pre>
       )}
+      <OpenLog />
     </div>
   );
 }
@@ -126,26 +121,23 @@ function PastRuns() {
   );
 }
 
-export function Failed({ message }: { message: string }) {
+/** 最後の実行で pahcer とコンパイラが表示したもの。警告もここで読める。 */
+export function OpenLog({ children }: { children?: ReactNode }) {
+  const { fail } = useStore();
   return (
-    <span className="bad" title={message}>
-      失敗
-    </span>
+    <div className="flow">
+      <Button kind="quiet" onClick={() => act({ name: 'openLog' }).catch(fail)}>
+        <Icon name="output" />
+        pahcer の表示を開く
+      </Button>
+      {children}
+    </div>
   );
 }
 
-const CHANGES = {
-  none: '',
-  better: '改善',
-  recovered: '改善',
-  same: '同じ',
-  worse: '悪化',
-  failed: '失敗',
-};
-
 export function RunFailure() {
   const { live, setView, overview, fail } = useStore();
-  const newest = overview.runs[0];
+  const newest = overview.runs.find((run) => !run.execution.outputOnly);
   const [first = '', ...rest] = live.error.split('\n');
   // 止めたことは見出しが言っている。
   const reason = live.stopped ? first.replace(/ \(実行を止めました\)$/, '') : first;
@@ -153,16 +145,15 @@ export function RunFailure() {
   return (
     <div className="detail">
       <header className="detail-head">
-        <h1>
+        <h1 className="detail-name">
           {live.stopped ? null : <span className="dh-severity dh-severity-error" />}
           {heading}
         </h1>
-        <span className="spring" />
         <PastRuns />
       </header>
       <p className="dh-message dh-selectable">{reason}</p>
       {rest.length === 0 ? null : (
-        <pre className="output-tail dh-selectable">{rest.join('\n')}</pre>
+        <pre className="output-tail failure-output dh-selectable">{rest.join('\n')}</pre>
       )}
       <div className="flow">
         <Button onClick={() => act({ name: 'openLog' }).catch(fail)}>pahcer の表示を開く</Button>

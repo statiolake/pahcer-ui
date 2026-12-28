@@ -633,7 +633,7 @@ function Stats(props: { rows: ComparisonStatsRow[]; nameOf: (id: string) => stri
               </td>
               <td>{row.bestCount}</td>
               <td>{row.uniqueBestCount}</td>
-              <td className={row.failCount > 0 ? 'bad' : undefined}>{row.failCount}</td>
+              <td data-change={row.failCount > 0 ? 'failed' : undefined}>{row.failCount}</td>
             </tr>
           ))}
         </tbody>

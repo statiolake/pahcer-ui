@@ -24,6 +24,9 @@ export function RunsView() {
     );
   }
   const detail = view.runId === '' && showsLive(store) ? <LiveOrFailure /> : <Chosen />;
+  if (overview.runs.length === 0) {
+    return detail;
+  }
   if (!wide) {
     return view.historyOpen ? <History /> : detail;
   }
@@ -189,7 +192,7 @@ export function HistoryRow(props: { run: OverviewRun; title: string; compared: b
         {execution.problem === undefined ? (
           <span className="dh-row-subtitle">途中で終わった実行（出力のみ）</span>
         ) : (
-          <span className="dh-row-subtitle bad" title={execution.problem}>
+          <span className="dh-row-subtitle" data-change="failed" title={execution.problem}>
             結果を読めません
           </span>
         )}
@@ -206,7 +209,7 @@ export function HistoryRow(props: { run: OverviewRun; title: string; compared: b
         </span>
         <span className="dh-row-subtitle">
           {execution.comment === '' ? '' : `${title}・`}
-          {failed > 0 ? <span className="bad">失敗 {failed}・</span> : null}
+          {failed > 0 ? <span data-change="failed">失敗 {failed}・</span> : null}
           {score(run.averageScore)}・{run.caseCount} 件
         </span>
       </span>
@@ -221,7 +224,7 @@ export function HistoryRow(props: { run: OverviewRun; title: string; compared: b
         </span>
         <span
           className="dh-row-subtitle"
-          data-worse={change !== null && change < 0 ? '' : undefined}
+          data-change={change !== null && change < 0 ? 'worse' : undefined}
         >
           {change === null ? '' : signed(change)}
         </span>

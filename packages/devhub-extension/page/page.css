@@ -42,6 +42,7 @@
 }
 
 .run-controls,
+.stepper,
 .zoom {
   display: inline-flex;
   align-items: center;
@@ -54,9 +55,29 @@
   height: 0;
 }
 
-.bad,
-[data-worse] {
-  color: var(--dh-severity-error);
+/* 変化の色は、文字でも帯でもここの 1 組だけ。悪化と失敗は別のもの。 */
+[data-change="better"],
+[data-key="better"] {
+  --change: var(--dh-status-idle);
+}
+
+[data-change="same"] {
+  --change: var(--dh-line);
+}
+
+[data-change="worse"],
+[data-key="worse"] {
+  --change: var(--dh-severity-warning);
+}
+
+[data-change="failed"],
+[data-key="failed"] {
+  --change: var(--dh-severity-error);
+}
+
+[data-change="worse"],
+[data-change="failed"] {
+  color: var(--change);
 }
 
 .failure-line {
@@ -140,7 +161,7 @@
 
 .best {
   display: inline-flex;
-  color: var(--dh-severity-warning);
+  color: var(--dh-primary);
 }
 
 .dh-row-title > .dh-icon {
@@ -201,9 +222,19 @@
 
 .detail-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--dh-space-2);
+  min-height: var(--dh-control-height);
+}
+
+/* 幅が足りなければ名前の側だけを折り返し、「その他」は横に残す。 */
+.detail-name {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  align-items: center;
+  gap: 0 var(--dh-space-2);
+  min-width: 0;
   min-height: var(--dh-control-height);
 }
 
@@ -348,27 +379,29 @@
   border-radius: var(--dh-radius-pill);
 }
 
-.change-bar > [data-change="better"] {
-  background: var(--dh-status-idle);
-}
-
-.change-bar > [data-change="same"] {
-  background: var(--dh-line);
-}
-
-.change-bar > [data-change="worse"] {
-  background: var(--dh-severity-warning);
-}
-
-.change-bar > [data-change="failed"] {
-  background: var(--dh-severity-error);
+.change-bar > * {
+  background: var(--change);
 }
 
 .change-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--dh-space-3);
   color: var(--dh-secondary);
   font-size: var(--dh-text-caption);
   line-height: var(--dh-leading-tight);
   font-variant-numeric: tabular-nums;
+}
+
+.change-counts > [data-key]::before {
+  display: inline-block;
+  width: var(--dh-space-2);
+  height: var(--dh-space-1);
+  margin-inline-end: var(--dh-space-1);
+  vertical-align: middle;
+  background: var(--change);
+  border-radius: var(--dh-radius-pill);
+  content: "";
 }
 
 .versus-live > .change-bar,
@@ -448,8 +481,17 @@
   flex-direction: column;
 }
 
+.recent-head {
+  color: var(--dh-secondary);
+  font-size: var(--dh-text-caption);
+  border-bottom: var(--dh-hairline) solid var(--dh-line-soft);
+}
+
+.recent-head,
 .recent-row {
+  display: grid;
   flex: none;
+  align-items: center;
   min-height: var(--dh-row-height);
 }
 
@@ -471,9 +513,14 @@
   background: var(--dh-sunken);
 }
 
+.output-tail.failure-output {
+  max-height: 70vh;
+}
+
 .flow {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--dh-space-1);
 }
 

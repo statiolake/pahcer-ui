@@ -7,6 +7,8 @@ export interface LiveSeed {
   relativeScore: number;
   executionTime: number;
   errorMessage: string;
+  /** change が none のときは意味を持たない。 */
+  baseRelativeScore: number;
   change: SeedChange;
 }
 

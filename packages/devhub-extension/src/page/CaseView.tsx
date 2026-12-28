@@ -4,12 +4,12 @@ import type { TreeSeedExecution, TreeSeedStats } from '@pahcer/protocol/pahcerTr
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CaseFileKind, CasePlace } from '../shared/messages';
 import { milliseconds, relative, runName, score, seedLabel, signed, startedAt } from './format';
-import { Failed } from './LiveRun';
 import { act } from './link';
 import { openMenu } from './menu';
 import { Button, Icon, IconButton, Segmented } from './parts';
 import { caseMenu } from './RunDetailView';
 import { Rows } from './rows';
+import { Failed } from './SeedCells';
 import { arrangeSeeds, countSeeds } from './seeds';
 import { chosenRun, useDetail, useLoaded, useStore } from './store';
 
@@ -25,7 +25,7 @@ type Panel = CaseFileKind | 'runs';
 export function CaseView({ place }: { place: CasePlace }) {
   const store = useStore();
   const { view, setView, version, hasVisualizer, fail, zoom, setZoom } = store;
-  const [panel, setPanel] = useState<Panel>('output');
+  const [chosenPanel, setPanel] = useState<Panel | null>(null);
   const { seed, executionId } = place;
 
   const run = chosenRun(store);
@@ -51,6 +51,9 @@ export function CaseView({ place }: { place: CasePlace }) {
   const at = order.indexOf(seed);
 
   const shown = runs.value?.find((one) => one.execution.id === executionId);
+  // 失敗したケースは、理由の書かれている標準エラーから見せる。
+  const panel =
+    chosenPanel ?? (shown !== undefined && shown.testCase.score <= 0 ? 'error' : 'output');
   const step = (by: number) => {
     const next = order[at + by];
     if (next !== undefined) {
@@ -91,32 +94,34 @@ export function CaseView({ place }: { place: CasePlace }) {
     <div className="case">
       <header className="detail-head at-top">
         <IconButton icon="arrow-left" label="戻る (q)" onClick={close} />
-        <h1>Seed {seedLabel(seed)}</h1>
-        {at < 0 ? null : (
-          <>
-            <IconButton
-              icon="chevron-up"
-              label="前の seed (k)"
-              disabled={at === 0}
-              onClick={() => step(-1)}
-            />
-            <IconButton
-              icon="chevron-down"
-              label="次の seed (j)"
-              disabled={at === order.length - 1}
-              onClick={() => step(1)}
-            />
-            <span className="dh-caption">
-              {at + 1} / {order.length}
+        <div className="detail-name">
+          <h1>Seed {seedLabel(seed)}</h1>
+          {at < 0 ? null : (
+            <span className="stepper">
+              <IconButton
+                icon="chevron-up"
+                label="前の seed (k)"
+                disabled={at === 0}
+                onClick={() => step(-1)}
+              />
+              <IconButton
+                icon="chevron-down"
+                label="次の seed (j)"
+                disabled={at === order.length - 1}
+                onClick={() => step(1)}
+              />
+              <span className="dh-caption">
+                {at + 1} / {order.length}
+              </span>
             </span>
-          </>
-        )}
-        {hasVisualizer ? (
-          <span className="zoom">
-            <IconButton icon="zoom-out" label="縮小" onClick={() => resize(-0.1)} />
-            <IconButton icon="zoom-in" label="拡大" onClick={() => resize(0.1)} />
-          </span>
-        ) : null}
+          )}
+          {hasVisualizer ? (
+            <span className="zoom">
+              <IconButton icon="zoom-out" label="縮小" onClick={() => resize(-0.1)} />
+              <IconButton icon="zoom-in" label="拡大" onClick={() => resize(0.1)} />
+            </span>
+          ) : null}
+        </div>
         <IconButton
           icon="ellipsis"
           label="このケースへの操作"

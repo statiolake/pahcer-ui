@@ -1,18 +1,19 @@
 import type { RunDetailSeed, SeedChange } from '@pahcer/protocol/overview';
 import type { SeedColumn, SeedFilter, SeedSort } from '../shared/messages';
 
-export const isWorse = (change: SeedChange): boolean => change === 'worse' || change === 'failed';
 export const isBetter = (change: SeedChange): boolean =>
   change === 'better' || change === 'recovered';
 
 /** 比べる相手からの相対スコアの変化。相手がなければ null。 */
-export function changeOf(seed: RunDetailSeed): number | null {
+export function changeOf(
+  seed: Pick<RunDetailSeed, 'change' | 'relativeScore' | 'baseRelativeScore'>,
+): number | null {
   return seed.change === 'none' ? null : seed.relativeScore - seed.baseRelativeScore;
 }
 
 const filters: Record<SeedFilter, (seed: RunDetailSeed) => boolean> = {
   all: () => true,
-  worse: (seed) => isWorse(seed.change),
+  worse: (seed) => seed.change === 'worse',
   better: (seed) => isBetter(seed.change),
   failed: (seed) => seed.score <= 0,
 };
@@ -24,8 +25,8 @@ const values: Record<SeedColumn, (seed: RunDetailSeed) => number> = {
   seed: (seed) => seed.seed,
   score: (seed) => seed.score,
   relative: (seed) => seed.relativeScore,
-  // 比べられない seed は、変わっていないものと同じところに置く。
-  change: (seed) => changeOf(seed) ?? 0,
+  // 比べられない seed は、変わっていないものと同じところに置く。失敗だけは先頭に出す。
+  change: (seed) => changeOf(seed) ?? (seed.score > 0 ? 0 : -100),
   time: (seed) => seed.executionTime,
 };
 

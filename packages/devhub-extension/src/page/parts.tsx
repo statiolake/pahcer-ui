@@ -146,12 +146,14 @@ export function ChangeBar({ difference }: { difference: OverviewDifference }) {
   );
 }
 
+/** 帯の色が何を表すかを、数と一緒に示す。 */
 export function ChangeCounts({ difference }: { difference: OverviewDifference }) {
   const { better, recovered, worse, failed } = difference;
   return (
     <span className="change-counts">
-      改善 {better + recovered}・悪化 {worse + failed}
-      {failed > 0 ? <span className="bad">（失敗 {failed}）</span> : null}
+      <span data-key="better">改善 {better + recovered}</span>
+      <span data-key="worse">悪化 {worse}</span>
+      {failed > 0 ? <span data-key="failed">新しく失敗 {failed}</span> : null}
     </span>
   );
 }

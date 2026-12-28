@@ -135,7 +135,7 @@ func newRunFixture() *runFixture {
 	f.config = maxConfig()
 	f.executions = &fakeExecutions{items: []domain.Execution{{ID: "old"}}}
 	f.pahcer.onRun = func() { f.executions.items = []domain.Execution{{ID: "new"}, {ID: "old"}} }
-	f.testCases = &fakeTestCases{items: []domain.TestCase{{ExecutionID: "new", Seed: 0, Score: 10}, {ExecutionID: "old", Seed: 0, Score: 99}}}
+	f.testCases = &fakeTestCases{items: []domain.TestCase{{ExecutionID: "new", Seed: 0, Score: 12163593}, {ExecutionID: "old", Seed: 0, Score: 99}}}
 	f.run = Run{
 		Pahcer:     f.pahcer,
 		Git:        f.git,
@@ -182,7 +182,7 @@ func TestRunOrchestratesWithGit(t *testing.T) {
 		t.Errorf("analyzed = %+v", f.testCases.upserted)
 	}
 	// Stats use this execution's cases alone.
-	if f.git.messages[1] != "Results - 1 cases, total score: 10, avg: 10.00" {
+	if f.git.messages[1] != "Results - 1 cases, total score: 12163593, avg: 12163593.00" {
 		t.Errorf("message = %q", f.git.messages[1])
 	}
 	if !slices.Equal(result.Messages, []string{"コミット作成: abcdef1", "結果コミット作成: abcdef1"}) {
@@ -392,5 +392,8 @@ func TestDiff(t *testing.T) {
 	}
 	if got, _ := diff.Load([]string{"new", "nohash"}); got.Status != DiffMissingCommitHash {
 		t.Errorf("no hash: %+v", got)
+	}
+	if got, _ := diff.Load([]string{"nohash", "new", "old"}); got.Status != DiffShown || got.Newer.CommitHash != "bbb" {
+		t.Errorf("two of three have a hash: %+v", got)
 	}
 }

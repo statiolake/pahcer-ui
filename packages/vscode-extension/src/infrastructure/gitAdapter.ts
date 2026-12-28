@@ -18,8 +18,9 @@ export class GitAdapter {
 
   async commitAll(message: string): Promise<string> {
     await this.git('add', '.');
-    // diff-index answers "there are changes" with exit code 1; others are failures.
-    await this.git('diff-index', '--quiet', 'HEAD').catch(async (error: { code?: unknown }) => {
+    // 終了コード 1 は「変更がある」、それ以外は失敗。HEAD と比べる diff-index と
+    // 違い、まだコミットのないリポジトリでも答えられる。
+    await this.git('diff', '--cached', '--quiet').catch(async (error: { code?: unknown }) => {
       if (error.code !== 1) {
         throw error;
       }

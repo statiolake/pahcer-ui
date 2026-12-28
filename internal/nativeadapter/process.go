@@ -73,8 +73,9 @@ func (g Git) CommitAll(message string) (string, error) {
 	if _, err := g.git("add", "."); err != nil {
 		return "", err
 	}
-	// diff-index answers "there are changes" with exit code 1; other codes fail.
-	_, err := g.git("diff-index", "--quiet", "HEAD")
+	// 終了コード 1 は「変更がある」、それ以外は失敗。HEAD と比べる diff-index と
+	// 違い、まだコミットのないリポジトリでも答えられる。
+	_, err := g.git("diff", "--cached", "--quiet")
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1:

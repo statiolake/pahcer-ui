@@ -135,7 +135,11 @@ func (r Run) keepLargeArchivesOutOfGit(executionID string, result *RunResult) er
 	if err != nil {
 		return err
 	}
-	if setting == nil || *setting {
+	undecided, err := r.GitIntegrationUndecided()
+	if err != nil {
+		return err
+	}
+	if undecided || (setting != nil && *setting) {
 		result.Messages = append(result.Messages, fmt.Sprintf("この実行の出力 (%d MB) は大きいため、Git のコミットには含めません。含めるには %s を消してください", large.Bytes>>20, large.IgnoreFile))
 	}
 	return nil
@@ -237,7 +241,7 @@ func (r Run) settledLeftovers(pending PendingOutputs) (*PendingOutputs, *domain.
 
 // leftoverOwner は残っていた出力を書いた実行を返す。すべての出力が最新の結果の
 // 開始から書き込みまでの間に書かれたときだけ、その実行のものとみなす。そうで
-// なければ nil。
+// なければ nil。結果の時刻は秒までしか当てにできないので、秒の単位で比べる。
 func (r Run) leftoverOwner(pending PendingOutputs) (*domain.Execution, error) {
 	executions, err := r.Executions.FindAll()
 	if err != nil {
@@ -252,7 +256,7 @@ func (r Run) leftoverOwner(pending PendingOutputs) (*domain.Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pending.First.Before(latest.StartTime.Truncate(time.Second)) || pending.Last.After(written) {
+	if pending.First.Before(latest.StartTime.Truncate(time.Second)) || pending.Last.Truncate(time.Second).After(written) {
 		return nil, nil
 	}
 	return &latest, nil

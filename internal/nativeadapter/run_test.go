@@ -361,6 +361,27 @@ func TestRunLock(t *testing.T) {
 	}
 }
 
+// WASM ではファイルの時刻を秒の単位でしか書き戻せない。
+func TestCommentKeepsTheOwnerOfFreshOutputs(t *testing.T) {
+	run, pahcer := newRun(t)
+	waitUntil := time.Now().Truncate(time.Second).Add(1500 * time.Millisecond)
+	time.Sleep(time.Until(waitUntil))
+	pahcer.writeOutputs("T", 0)
+	id := pahcer.writeResult(waitUntil, 0)
+	if ok, err := application.UpdateComment(run.Executions, id, "memo"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	pahcer.run = func() error {
+		pahcer.writeOutputs("N", 0)
+		pahcer.writeResult(time.Now().Add(time.Hour), 0)
+		return nil
+	}
+	if _, err := run.Handle(application.RunRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	expectArchived(t, pahcer.root, "結果あり 0=N", "結果あり 0=T")
+}
+
 func TestRunWithoutAnyOutputReportsPahcersError(t *testing.T) {
 	run, pahcer := newRun(t)
 	pahcer.run = func() error { return nil }

@@ -695,8 +695,9 @@ func moveEntry(from, to string, isDir bool) error {
 	return err
 }
 
-// gitArchiveBytes は、1 つの実行の出力と標準エラーそれぞれを Git に含める上限。
-// GitHub は 100 MiB を超えるファイルを含むコミットを受け付けない。
+// gitArchiveBytes は、1 つの実行の出力と標準エラーそれぞれの合計を Git に含める上限。
+// GitHub は 100 MiB を超えるファイルを 1 つでも含むと受け付けないので、合計を
+// これ以下にしておけば必ず送れる。
 const gitArchiveBytes = 100 << 20
 
 func (f CaseFiles) KeepLargeArchivesOutOfGit(executionID string) (application.LargeArchives, error) {

@@ -37,8 +37,9 @@ var RunLogName = filepath.Join(liveDir, "output.log")
 // LiveSeed は終わったケースと、前の実行からの変化。
 type LiveSeed struct {
 	nativeadapter.LiveCase
-	RelativeScore float64           `json:"relativeScore"`
-	Change        domain.SeedChange `json:"change"`
+	RelativeScore     float64           `json:"relativeScore"`
+	BaseRelativeScore float64           `json:"baseRelativeScore"`
+	Change            domain.SeedChange `json:"change"`
 }
 
 // LiveState は、いま走っている (または最後に走った) 実行の様子。
@@ -346,7 +347,12 @@ func (l *live) addCase(c nativeadapter.LiveCase) {
 	}
 	l.scores = append(l.scores, domain.SeedScore{Seed: c.Seed, Score: c.Score})
 	change := domain.CompareSeed(c.Score, base, hasBase, l.baseline.Objective)
-	s.RecentCases = append([]LiveSeed{{LiveCase: c, RelativeScore: relative, Change: change}}, s.RecentCases[:min(len(s.RecentCases), liveRecentCases-1)]...)
+	s.RecentCases = append([]LiveSeed{{
+		LiveCase:          c,
+		RelativeScore:     relative,
+		BaseRelativeScore: domain.RelativeScore(base, best, hasBest, l.baseline.Objective),
+		Change:            change,
+	}}, s.RecentCases[:min(len(s.RecentCases), liveRecentCases-1)]...)
 }
 
 func (l *live) addOutput(line string) {

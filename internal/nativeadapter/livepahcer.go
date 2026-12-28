@@ -39,9 +39,11 @@ type LivePahcer struct {
 const (
 	// 止めるように頼んでから、強制的に終わらせるまでの猶予。
 	stopGrace = 3 * time.Second
-	// 失敗の理由として残す行数。
-	failureLines = 30
-	maxLineBytes = 1 << 20
+	// 失敗の理由に添える表示の行数。コンパイルエラーは最初のものが、異常終了は最後の
+	// ものが大切なので、両方を残す。
+	failureHeadLines = 200
+	failureTailLines = 40
+	maxLineBytes     = 1 << 20
 )
 
 func (p LivePahcer) Run(settingFile string, freezeBestScores bool) error {
@@ -88,14 +90,11 @@ func (p LivePahcer) Run(settingFile string, freezeBestScores bool) error {
 	}()
 
 	var mutex sync.Mutex
-	tail := []string{}
+	said := failureOutput{}
 	output := func(line string) {
 		mutex.Lock()
 		defer mutex.Unlock()
-		if strings.TrimSpace(line) != "" {
-			tail = append(tail, line)
-			tail = tail[max(0, len(tail)-failureLines):]
-		}
+		said.add(line)
 		p.OnOutput(line)
 	}
 	var reading sync.WaitGroup
@@ -116,9 +115,35 @@ func (p LivePahcer) Run(settingFile string, freezeBestScores bool) error {
 		return ErrStopped
 	}
 	if err != nil {
-		return fmt.Errorf("pahcer run が失敗しました (%w)\n%s", err, strings.Join(tail, "\n"))
+		return fmt.Errorf("pahcer run が失敗しました (%w)\n%s", err, said.text())
 	}
 	return nil
+}
+
+// failureOutput は、表示の先頭と末尾を残す。
+type failureOutput struct {
+	head, tail []string
+	omitted    int
+}
+
+func (o *failureOutput) add(line string) {
+	if len(o.head) < failureHeadLines {
+		o.head = append(o.head, line)
+		return
+	}
+	o.tail = append(o.tail, line)
+	if len(o.tail) > failureTailLines {
+		o.tail = o.tail[1:]
+		o.omitted++
+	}
+}
+
+func (o *failureOutput) text() string {
+	lines := o.head
+	if o.omitted > 0 {
+		lines = append(lines, fmt.Sprintf("… (%d 行を省略)", o.omitted))
+	}
+	return strings.Trim(strings.Join(append(lines, o.tail...), "\n"), "\n")
 }
 
 // parseLiveCase は `pahcer run --json` の 1 行を読む。コンパイラなどの表示も

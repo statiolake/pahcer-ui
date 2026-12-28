@@ -214,10 +214,10 @@ func TestAttachRunsAndReportsProgress(t *testing.T) {
 }
 
 func TestAttachReportsWhyTheRunFailed(t *testing.T) {
-	installPahcer(t, "if [ \"$1\" = --version ]; then exit; fi\necho 'error: expected ;' >&2; exit 1\n")
+	installPahcer(t, "if [ \"$1\" = --version ]; then exit; fi\necho 'error: expected ;' >&2; seq 1000 >&2; echo 'error: last' >&2; exit 1\n")
 	a := attach(t, sampleWorkspace(t))
 	a.request(".", "POST", "/api/live", nil)
-	if state := a.finished(); state.Stopped || state.ExecutionID != "" || !strings.Contains(state.Error, "error: expected ;") {
+	if state := a.finished(); state.Stopped || state.ExecutionID != "" || !strings.Contains(state.Error, "error: expected ;") || !strings.Contains(state.Error, "行を省略") || !strings.HasSuffix(state.Error, "error: last") {
 		t.Errorf("%+v", state)
 	}
 	if status, body := a.request(".", "POST", "/api/live", map[string]any{"startSeed": 5, "endSeed": 5}); status != 400 {

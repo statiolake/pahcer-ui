@@ -60,9 +60,6 @@ func (r Run) Handle(request RunRequest) (RunResult, error) {
 	if err := r.Files.ArchiveOutputs(latest.ID); err != nil {
 		return result, err
 	}
-	if err := r.Files.RemoveOutputs(); err != nil {
-		return result, err
-	}
 	if err := r.analyze(latest.ID); err != nil {
 		return result, err
 	}
@@ -187,15 +184,15 @@ func (r Run) analyze(executionID string) error {
 		return err
 	}
 	for _, t := range testCases {
-		input, err := r.Files.ReadInput(t.Seed)
+		input, err := r.Files.ReadExcerpt(CaseFileInput, executionID, t.Seed)
 		if err != nil {
 			return err
 		}
-		stderr, err := r.Files.ReadArchived(CaseFileError, executionID, t.Seed)
+		stderr, err := r.Files.ReadExcerpt(CaseFileError, executionID, t.Seed)
 		if err != nil {
 			return err
 		}
-		t.FirstInputLine = domain.FirstLine(input)
+		t.FirstInputLine = domain.FirstLine(input.Head)
 		t.StderrVars = domain.ParseStderrVariables(stderr)
 		if err := r.TestCases.Upsert(t); err != nil {
 			return err

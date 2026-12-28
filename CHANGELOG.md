@@ -6,6 +6,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+### Fixed
+
+- 標準エラーなどのファイルが非常に大きいとき、実行後の処理や表示が重くなる問題を修正
+
 ## [0.5.0-beta.1] - 2026-07-06
 
 ### Added

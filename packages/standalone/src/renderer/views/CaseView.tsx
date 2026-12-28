@@ -6,7 +6,7 @@ import { CodeBlock } from '../components/common/CodeBlock';
 import { IconButton } from '../components/common/IconButton';
 import { IconExternal } from '../components/Tree/icons';
 import { useResource } from '../useResource';
-import { formatExecutionTime, formatSeed } from '../utils/format';
+import { formatBytes, formatExecutionTime, formatSeed } from '../utils/format';
 import { type Tab, ViewFrame, ViewMessage } from './ViewFrame';
 
 export type CaseTab = 'visualizer' | 'input' | 'output' | 'error';
@@ -88,6 +88,7 @@ export function CaseView(props: CaseViewProps) {
           executionId={props.executionId}
           seed={props.seed}
           revision={props.revision}
+          authToken={props.authToken}
         />
       )}
     </ViewFrame>
@@ -103,31 +104,50 @@ function externalVisualizerUrl(props: { executionId: string; seed: number; authT
   })}`;
 }
 
+type CaseFileExcerpt = { path: string; head: string; tail: string; omittedBytes: number };
+
 function CaseFile(props: {
   kind: Exclude<CaseTab, 'visualizer'>;
   executionId: string;
   seed: number;
   revision: string;
+  authToken: string;
 }) {
   const query = new URLSearchParams({
     kind: props.kind,
     seed: String(props.seed),
     executionId: props.executionId,
   });
-  const file = useResource<{ path: string; content: string }>(
-    `/api/case-file?${query}`,
-    props.revision,
-  );
+  const file = useResource<CaseFileExcerpt>(`/api/case-file?${query}`, props.revision);
   if (file.state === 'failed') {
     return <ViewMessage error text="ファイルを読み込めませんでした" detail={file.error} />;
   }
   if (file.state !== 'ready') {
     return <ViewMessage text="読み込み中…" />;
   }
-  if (file.data.content === '') {
-    return <ViewMessage text="ファイルがないか、空です" detail={file.data.path} />;
+  const { path, head, tail, omittedBytes } = file.data;
+  if (head === '') {
+    return <ViewMessage text="ファイルがないか、空です" detail={path} />;
   }
-  return <CodeBlock title={file.data.path} content={file.data.content} scrollMode="flow" />;
+  if (omittedBytes === 0) {
+    return <CodeBlock title={path} content={head} scrollMode="flow" />;
+  }
+  // ブラウザは別のクライアントなので、このページを開くためのトークンを渡す。
+  const rawUrl = `/api/case-file/raw?${query}&token=${encodeURIComponent(props.authToken)}`;
+  return (
+    <>
+      <div className="notice excerptNotice">
+        <span>
+          大きいファイルなので、途中の {formatBytes(omittedBytes)} を省いて表示しています。
+        </span>
+        <button type="button" onClick={() => window.open(rawUrl, '_blank', 'noopener,noreferrer')}>
+          全体をブラウザで開く
+        </button>
+      </div>
+      <CodeBlock title={path} subtitle="先頭" content={head} scrollMode="flow" />
+      <CodeBlock title={path} subtitle="末尾" content={tail} scrollMode="flow" />
+    </>
+  );
 }
 
 type VisualizerProps = {

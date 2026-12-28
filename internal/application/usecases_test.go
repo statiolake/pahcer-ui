@@ -161,7 +161,7 @@ func TestRunOrchestratesWithGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"removeOutputs", "commit", "run", "archive:new", "removeOutputs", "commit"}
+	want := []string{"removeOutputs", "commit", "run", "archive:new", "commit"}
 	if !slices.Equal(f.log, want) {
 		t.Errorf("log = %v", f.log)
 	}

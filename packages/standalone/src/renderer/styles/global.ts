@@ -214,6 +214,7 @@ main {
   color: var(--danger-text);
   background: var(--danger-soft);
 }
+.excerptNotice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .welcome {
   flex: 1;
   width: 100%;

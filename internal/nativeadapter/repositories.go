@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -436,15 +437,63 @@ func (f CaseFiles) ArchiveOutputs(executionID string) error {
 		if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		destination := filepath.Join(resultDir(f.Root, executionID), dir)
-		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
-			return err
-		}
-		if err := os.CopyFS(destination, os.DirFS(source)); err != nil {
+		if err := moveEntries(source, filepath.Join(resultDir(f.Root, executionID), dir)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// moveEntries は source の中身を destination へ移す。source 自体は残すので、
+// 別のディスクへのシンボリックリンクにしてあってもそのまま使える。既にある
+// ファイルは上書きしない。
+func moveEntries(source, destination string) error {
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		return err
+	}
+	existing, err := os.ReadDir(destination)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if len(existing) > 0 {
+		return fmt.Errorf("%s には既に別の出力が保存されているため、%s の出力を移せません。どちらも変更していません。残したい方を別の場所へ移してから、もう一度実行してください", destination, source)
+	}
+	if err := os.MkdirAll(destination, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		from, to := filepath.Join(source, entry.Name()), filepath.Join(destination, entry.Name())
+		renameErr := os.Rename(from, to)
+		if renameErr == nil {
+			continue
+		}
+		// 別のファイルシステムへは改名できないので、コピーしてから消す。
+		if err := copyEntry(from, to, entry.IsDir()); err != nil {
+			return errors.Join(renameErr, err, os.RemoveAll(to))
+		}
+		if err := os.RemoveAll(from); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyEntry(from, to string, isDir bool) error {
+	if isDir {
+		return os.CopyFS(to, os.DirFS(from))
+	}
+	source, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	target, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(target, source)
+	return errors.Join(err, target.Close())
 }
 
 func readIfExists(path string) (string, error) {
@@ -461,6 +510,35 @@ func (f CaseFiles) ReadInput(seed int) (string, error) {
 
 func (f CaseFiles) ReadArchived(kind application.CaseFileKind, executionID string, seed int) (string, error) {
 	return readIfExists(f.Path(kind, executionID, seed))
+}
+
+func (f CaseFiles) ReadExcerpt(kind application.CaseFileKind, executionID string, seed int) (domain.Excerpt, error) {
+	file, err := os.Open(f.Path(kind, executionID, seed))
+	if errors.Is(err, fs.ErrNotExist) {
+		return domain.Excerpt{}, nil
+	}
+	if err != nil {
+		return domain.Excerpt{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return domain.Excerpt{}, err
+	}
+	const side = domain.ExcerptSideBytes
+	size := info.Size()
+	if size <= 2*side {
+		content, err := io.ReadAll(file)
+		return domain.Excerpt{Head: string(content)}, err
+	}
+	head, tail := make([]byte, side), make([]byte, side)
+	if _, err := file.ReadAt(head, 0); err != nil {
+		return domain.Excerpt{}, err
+	}
+	if _, err := file.ReadAt(tail, size-side); err != nil {
+		return domain.Excerpt{}, err
+	}
+	return domain.NewCutExcerpt(string(head), string(tail), size), nil
 }
 
 func (f CaseFiles) Path(kind application.CaseFileKind, executionID string, seed int) string {

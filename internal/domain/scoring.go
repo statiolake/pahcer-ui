@@ -199,14 +199,9 @@ const stderrScanLines = 100
 
 // ParseStderrVariables extracts `$name = value` lines from the first and last
 // 100 lines of stderr. Later lines override earlier ones.
-func ParseStderrVariables(stderr string) map[string]float64 {
-	lines := strings.Split(stderr, "\n")
-	scanned := lines
-	if len(lines) > 2*stderrScanLines {
-		scanned = append(slices.Clone(lines[:stderrScanLines]), lines[len(lines)-stderrScanLines:]...)
-	}
+func ParseStderrVariables(stderr Excerpt) map[string]float64 {
 	variables := map[string]float64{}
-	for _, line := range scanned {
+	for _, line := range stderr.ends(stderrScanLines) {
 		if match := stderrVariable.FindStringSubmatch(line); match != nil {
 			value, err := strconv.ParseFloat(match[2], 64)
 			if err == nil {

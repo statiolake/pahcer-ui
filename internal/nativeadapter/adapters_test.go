@@ -73,14 +73,79 @@ func TestCaseFilesArchiveAndRemove(t *testing.T) {
 	if got, err := files.ReadArchived(application.CaseFileError, "e", 1); got != "err" || err != nil {
 		t.Errorf("archived = %q, %v", got, err)
 	}
-	if err := files.RemoveOutputs(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "tools/out")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "tools/out/0001.txt")); !os.IsNotExist(err) {
 		t.Errorf("outputs remain: %v", err)
 	}
 	if got, err := files.ReadArchived(application.CaseFileOutput, "e", 9); got != "" || err != nil {
 		t.Errorf("missing = %q, %v", got, err)
+	}
+}
+
+func TestArchiveNeverOverwrites(t *testing.T) {
+	root := t.TempDir()
+	files := CaseFiles{Root: root}
+	writeFile(t, filepath.Join(root, "tools/out/0001.txt"), "new")
+	writeFile(t, filepath.Join(resultDir(root, "e"), "out/0000.txt"), "old")
+	if err := files.ArchiveOutputs("e"); err == nil {
+		t.Fatal("overwrote an archive")
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "tools/out/0001.txt")); string(got) != "new" {
+		t.Errorf("output lost: %q", got)
+	}
+	if got, _ := files.ReadArchived(application.CaseFileOutput, "e", 0); got != "old" {
+		t.Errorf("archive changed: %q", got)
+	}
+}
+
+func TestArchiveFollowsLinkedOutputDirectory(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(elsewhere, "0001.txt"), "out")
+	if err := os.MkdirAll(filepath.Join(root, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(root, "tools/out")); err != nil {
+		t.Skip(err)
+	}
+	files := CaseFiles{Root: root}
+	if err := files.ArchiveOutputs("e"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := files.ReadArchived(application.CaseFileOutput, "e", 1); got != "out" {
+		t.Errorf("archived = %q", got)
+	}
+	if info, err := os.Lstat(filepath.Join(root, "tools/out")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("link replaced: %v, %v", info, err)
+	}
+}
+
+// 抜粋は、全体を読んだときと同じ変数を返し、大きなファイルでも一定量しか読まない。
+func TestReadExcerpt(t *testing.T) {
+	files := CaseFiles{Root: t.TempDir()}
+	path := files.Path(application.CaseFileError, "e", 1)
+	read := func() domain.Excerpt {
+		t.Helper()
+		e, err := files.ReadExcerpt(application.CaseFileError, "e", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	if e := read(); e != (domain.Excerpt{}) {
+		t.Errorf("missing = %+v", e)
+	}
+	limit := 2 * domain.ExcerptSideBytes
+	exact := strings.Repeat("x", limit)
+	writeFile(t, path, exact)
+	if e := read(); e.Head != exact || e.Tail != "" || e.OmittedBytes != 0 {
+		t.Errorf("exact limit is cut: %d %d %d", len(e.Head), len(e.Tail), e.OmittedBytes)
+	}
+	writeFile(t, path, "$first = 1\n"+strings.Repeat("noise\n", limit)+"$last = 2\n")
+	e := read()
+	if len(e.Head) != domain.ExcerptSideBytes || len(e.Tail) != domain.ExcerptSideBytes || e.OmittedBytes == 0 {
+		t.Errorf("large: %d %d %d", len(e.Head), len(e.Tail), e.OmittedBytes)
+	}
+	if got := domain.ParseStderrVariables(e); got["first"] != 1 || got["last"] != 2 {
+		t.Errorf("variables = %v", got)
 	}
 }
 

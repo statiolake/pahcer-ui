@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/application"
+	"github.com/statiolake/vscode-pahcer-ui/internal/domain"
 )
 
 const sampleConfig = `[problem]
@@ -196,13 +197,40 @@ func TestReadAPIs(t *testing.T) {
 		t.Errorf("runs = %+v", runs)
 	}
 
-	var file map[string]string
+	var file domain.Excerpt
 	c.ok("GET", "/api/case-file?kind=input&seed=0", "", &file)
-	if file["content"] != "3 4\nbody" {
+	if file.Head != "3 4\nbody" || file.OmittedBytes != 0 {
 		t.Errorf("file = %v", file)
 	}
 	if status, _, _ := c.request("GET", "/api/case-file?kind=output&seed=0", ""); status != http.StatusBadRequest {
 		t.Errorf("output without execution: %d", status)
+	}
+}
+
+func TestLargeCaseFileIsExcerptedAndServedWhole(t *testing.T) {
+	root := sampleWorkspace(t)
+	whole := "first\n" + strings.Repeat("<b>noise</b>\n", domain.ExcerptSideBytes/4) + "last\n"
+	write(t, root, ".pahcer-ui/results/result_e1/err/0000.txt", whole)
+	c := connect(t, root)
+
+	status, content, _ := c.request("GET", "/api/case-file?kind=error&seed=0&executionId=e1", "")
+	var file domain.Excerpt
+	if err := json.Unmarshal([]byte(content), &file); status != http.StatusOK || err != nil {
+		t.Fatalf("%d %v", status, err)
+	}
+	if !strings.HasPrefix(file.Head, "first\n") || !strings.HasSuffix(file.Tail, "last\n") || len(file.Head)+len(file.Tail)+int(file.OmittedBytes) != len(whole) {
+		t.Errorf("excerpt = %d %d %d of %d", len(file.Head), len(file.Tail), file.OmittedBytes, len(whole))
+	}
+
+	status, raw, header := c.request("GET", "/api/case-file/raw?kind=error&seed=0&executionId=e1", "")
+	if status != http.StatusOK || raw != whole || header.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("raw: %d, %d bytes, %s", status, len(raw), header.Get("Content-Type"))
+	}
+	if status, _, _ := c.request("GET", "/api/case-file/raw?kind=error&seed=0", ""); status != http.StatusBadRequest {
+		t.Errorf("raw without execution: %d", status)
+	}
+	if status, _, _ := c.request("GET", "/api/case-file/raw?kind=error&seed=1&executionId=e1", ""); status != http.StatusNotFound {
+		t.Errorf("missing raw: %d", status)
 	}
 }
 

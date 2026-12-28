@@ -105,6 +105,12 @@ func (f fakeFiles) ReadInput(seed int) (string, error) { return f.inputs[seed], 
 func (f fakeFiles) ReadArchived(_ CaseFileKind, _ string, seed int) (string, error) {
 	return f.stderr[seed], nil
 }
+func (f fakeFiles) ReadExcerpt(kind CaseFileKind, _ string, seed int) (domain.Excerpt, error) {
+	if kind == CaseFileInput {
+		return domain.Excerpt{Head: f.inputs[seed]}, nil
+	}
+	return domain.Excerpt{Head: f.stderr[seed]}, nil
+}
 func (f fakeFiles) Path(CaseFileKind, string, int) string { return "" }
 
 type fakePahcer struct {

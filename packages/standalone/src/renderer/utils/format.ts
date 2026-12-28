@@ -8,6 +8,10 @@ export function formatSeed(seed: number): string {
   return String(seed).padStart(4, '0');
 }
 
+export function formatBytes(bytes: number): string {
+  return bytes < 1 << 20 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / (1 << 20)).toFixed(1)} MB`;
+}
+
 export function formatExecutionTime(seconds: number): string {
   return `${(seconds * 1000).toFixed(2)}ms`;
 }

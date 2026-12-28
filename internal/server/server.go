@@ -224,6 +224,7 @@ func (h *handler) routes() http.Handler {
 		return map[string]bool{"ok": true}, h.comparison.SaveConfig(config)
 	}))
 	mux.HandleFunc("GET /api/case-file", api(h.caseFile))
+	mux.HandleFunc("GET /api/case-file/raw", h.rawCaseFile)
 	mux.HandleFunc("GET /api/source/{id}/prepare", api(func(r *http.Request) (any, error) {
 		return h.source.Prepare(r.PathValue("id"))
 	}))
@@ -425,30 +426,53 @@ func (h *handler) comparisonView(r *http.Request) (any, error) {
 	return application.BuildComparisonView(*data, body.Options), nil
 }
 
-func (h *handler) caseFile(r *http.Request) (any, error) {
+// caseFileTarget はリクエストが指すケースのファイルを読み取る。
+func caseFileTarget(r *http.Request) (kind application.CaseFileKind, executionID string, seed int, err error) {
 	query := r.URL.Query()
-	seed, err := strconv.Atoi(query.Get("seed"))
-	if err != nil {
-		return nil, badRequest("seed が不正です: %s", query.Get("seed"))
+	if seed, err = strconv.Atoi(query.Get("seed")); err != nil {
+		return "", "", 0, badRequest("seed が不正です: %s", query.Get("seed"))
 	}
-	kind := application.CaseFileKind(orDefault(query.Get("kind"), string(application.CaseFileInput)))
-	executionID := query.Get("executionId")
-	var content string
+	kind = application.CaseFileKind(orDefault(query.Get("kind"), string(application.CaseFileInput)))
+	executionID = query.Get("executionId")
 	switch kind {
 	case application.CaseFileInput:
-		content, err = h.files.ReadInput(seed)
 	case application.CaseFileOutput, application.CaseFileError:
 		if executionID == "" {
-			return nil, badRequest("ファイルを特定できませんでした")
+			return "", "", 0, badRequest("ファイルを特定できませんでした")
 		}
-		content, err = h.files.ReadArchived(kind, executionID, seed)
 	default:
-		return nil, badRequest("kind が不正です: %s", kind)
+		return "", "", 0, badRequest("kind が不正です: %s", kind)
 	}
+	return kind, executionID, seed, nil
+}
+
+// caseFile は画面に出す抜粋を返す。全体は rawCaseFile が送る。
+func (h *handler) caseFile(r *http.Request) (any, error) {
+	kind, executionID, seed, err := caseFileTarget(r)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"path": h.files.Path(kind, executionID, seed), "content": content}, nil
+	excerpt, err := h.files.ReadExcerpt(kind, executionID, seed)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		Path string `json:"path"`
+		domain.Excerpt
+	}{h.files.Path(kind, executionID, seed), excerpt}, nil
+}
+
+// rawCaseFile はファイル全体を、メモリに載せずにそのまま流す。
+func (h *handler) rawCaseFile(w http.ResponseWriter, r *http.Request) {
+	kind, executionID, seed, err := caseFileTarget(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, h.files.Path(kind, executionID, seed))
 }
 
 func (h *handler) visualizerData(r *http.Request) (any, error) {

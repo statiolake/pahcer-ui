@@ -58,12 +58,16 @@ const (
 type CaseFiles interface {
 	// RemoveOutputs deletes pahcer's latest outputs.
 	RemoveOutputs() error
-	// ArchiveOutputs saves pahcer's latest outputs under the execution.
+	// ArchiveOutputs は pahcer の最新の出力を実行の下へ移す。コピーしないので、
+	// 手間はファイルの大きさによらない。
 	ArchiveOutputs(executionID string) error
 	// ReadInput returns "" when the file does not exist.
 	ReadInput(seed int) (string, error)
 	// ReadArchived returns "" when the file does not exist. kind is output or error.
 	ReadArchived(kind CaseFileKind, executionID string, seed int) (string, error)
+	// ReadExcerpt はファイルの大きさによらず一定量だけ読む。ファイルがなければ
+	// 空の抜粋を返す。executionID は入力では使わない。
+	ReadExcerpt(kind CaseFileKind, executionID string, seed int) (domain.Excerpt, error)
 	// Path returns where the file is; executionID is ignored for inputs.
 	Path(kind CaseFileKind, executionID string, seed int) string
 }

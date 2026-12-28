@@ -6,3 +6,5 @@ node_modules
 .pahcer-ui/
 .playwright-mcp/
 /*.png
+packages/devhub-extension/bin/
+devhub-extension.tgz

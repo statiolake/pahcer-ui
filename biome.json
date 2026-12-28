@@ -2,7 +2,13 @@
   "$schema": "https://biomejs.dev/schemas/2.5.0/schema.json",
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!.agent-container", "!.claude", "!internal/server/assets"]
+    "includes": [
+      "**",
+      "!.agent-container",
+      "!.claude",
+      "!internal/server/assets",
+      "!packages/devhub-extension/api"
+    ]
   },
   "assist": {
     "actions": {

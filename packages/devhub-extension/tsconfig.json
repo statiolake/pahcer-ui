@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": "../..",
+    "paths": {
+      "@pahcer/protocol/*": ["packages/protocol/src/*"],
+      "@devhub/api": ["packages/devhub-extension/api/devhub.d.ts"]
+    }
+  },
+  "include": ["src", "api"]
+}

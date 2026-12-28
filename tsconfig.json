@@ -15,9 +15,10 @@
     "baseUrl": ".",
     "paths": {
       "@pahcer/protocol/*": ["packages/protocol/src/*"],
-      "@pahcer/vscode-extension/*": ["packages/vscode-extension/src/*"]
+      "@pahcer/vscode-extension/*": ["packages/vscode-extension/src/*"],
+      "@devhub/api": ["packages/devhub-extension/api/devhub.d.ts"]
     }
   },
   "include": ["packages/**/*", "scripts/**/*"],
-  "exclude": ["node_modules", "dist"]
+  "exclude": ["node_modules", "dist", "packages/devhub-extension/dist"]
 }

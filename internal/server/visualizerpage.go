@@ -32,9 +32,10 @@ func rewriteResources(html string, urlOf func(name string) string) string {
 }
 
 // injectIntoHead adds our script. Visualizers assume a light page; the app's
-// dark mode must not reach them.
+// dark mode must not reach them. DevHub sets color-scheme on the page's root with
+// a stronger selector, hence !important.
 func injectIntoHead(html, script string) string {
-	injection := "<style>:root { color-scheme: light; background: #fff; }</style>" + script
+	injection := "<style>:root { color-scheme: light !important; background: #fff; }</style>" + script
 	if strings.Contains(html, "</head>") {
 		return strings.Replace(html, "</head>", injection+"</head>", 1)
 	}

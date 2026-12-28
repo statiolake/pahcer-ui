@@ -1,0 +1,36 @@
+{
+  "name": "pahcer",
+  "title": "Pahcer UI",
+  "version": "0.1.0",
+  "apiVersion": 5,
+  "command": {
+    "part": "ui",
+    "palette": [
+      { "id": "run", "title": "Pahcer: テストを実行" },
+      { "id": "stop", "title": "Pahcer: 実行を停止" }
+    ]
+  },
+  "page": {
+    "title": "Pahcer",
+    "icon": "beaker"
+  },
+  "parts": {
+    "ui": {
+      "main": "dist/ui.js",
+      "capabilities": ["page", "ui.ask", "ui.notify", "clipboard.write"]
+    },
+    "toolchain": {
+      "main": "dist/toolchain.js",
+      "node": {
+        "exec": [
+          "${extension}/bin/darwin-amd64/pahcer-core",
+          "${extension}/bin/darwin-arm64/pahcer-core",
+          "${extension}/bin/linux-amd64/pahcer-core",
+          "${extension}/bin/linux-arm64/pahcer-core"
+        ],
+        "fs": { "read": ["${root}"] }
+      },
+      "capabilities": ["editor.write"]
+    }
+  }
+}

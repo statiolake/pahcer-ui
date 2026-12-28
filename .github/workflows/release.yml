@@ -111,6 +111,7 @@ jobs:
           {
             echo "試しの実行なので、タグもリリースも作っていません。"
             echo "本番なら $GITHUB_SHA にタグ $TAG を付け、次のものを公開します。"
+            echo "Settings > General > Releases の「Enable release immutability」がオンかどうかは、ここからは確かめられません。オフのまま公開すると、DevHub がインストールを断ります。"
             echo
             echo '```'
             cat release/SHA256SUMS

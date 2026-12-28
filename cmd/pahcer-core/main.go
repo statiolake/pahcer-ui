@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/server"
 )
@@ -21,7 +23,20 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := server.Attach(*folder, os.Stdin, os.Stdout); err != nil {
+
+	// 画面とのつながりが切れても、走っている実行は続ける。無視ではなく受け取ることに
+	// するのは、無視する設定は子のプロセスに引き継がれるから。
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	stop := make(chan struct{})
+	asked := make(chan os.Signal, 1)
+	signal.Notify(asked, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		<-asked
+		signal.Stop(asked) // もう一度頼まれたら、待たずに終わる
+		close(stop)
+	}()
+
+	if err := server.Attach(*folder, os.Stdin, os.Stdout, stop); err != nil {
 		fmt.Fprintln(os.Stderr, "pahcer-core:", err)
 		os.Exit(1)
 	}

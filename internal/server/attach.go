@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/application"
 	"github.com/statiolake/vscode-pahcer-ui/internal/nativeadapter"
@@ -52,6 +55,7 @@ type attachment struct {
 
 	mutex    sync.Mutex
 	contests map[string]*attachedContest
+	closed   chan struct{}
 }
 
 type attachedContest struct {
@@ -61,8 +65,9 @@ type attachedContest struct {
 
 // Attach は、画面と同じ API を in と out の JSON の行でやり取りする。ポートを
 // 開かないので、別のマシンやコンテナの中でも、親が標準入出力をつなぐだけで
-// 使える。in が閉じると、走っている実行を止めてから返る。
-func Attach(folder string, in io.Reader, out io.Writer) error {
+// 使える。in が閉じても、走っている実行は終わるまで続け、それから返る。画面を閉じた
+// だけで長い実行を失わないため。stop が閉じると、実行も止める。
+func Attach(folder string, in io.Reader, out io.Writer, stop <-chan struct{}) error {
 	folder, err := filepath.Abs(folder)
 	if err != nil {
 		return err
@@ -72,9 +77,13 @@ func Attach(folder string, in io.Reader, out io.Writer) error {
 	} else if !info.IsDir() {
 		return fmt.Errorf("%s はフォルダではありません", folder)
 	}
-	a := &attachment{folder: folder, out: json.NewEncoder(out), contests: map[string]*attachedContest{}}
+	a := &attachment{folder: folder, out: json.NewEncoder(out), contests: map[string]*attachedContest{}, closed: make(chan struct{})}
 	a.out.SetEscapeHTML(false)
 	a.write(attachMessage{Type: "attached", Protocol: AttachProtocol})
+	go func() {
+		<-stop
+		a.stopRuns()
+	}()
 
 	var answering sync.WaitGroup
 	reader := bufio.NewReader(in)
@@ -91,15 +100,23 @@ func Attach(folder string, in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
+	close(a.closed)
 	a.mutex.Lock()
-	contests := a.contests
-	a.contests = nil
+	contests := slices.Collect(maps.Values(a.contests))
 	a.mutex.Unlock()
 	for _, contest := range contests {
-		contest.live.finish()
+		contest.live.wait()
 	}
 	answering.Wait()
 	return nil
+}
+
+func (a *attachment) stopRuns() {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	for _, contest := range a.contests {
+		contest.live.requestStop()
+	}
 }
 
 func (a *attachment) write(message attachMessage) {
@@ -143,8 +160,18 @@ func (a *attachment) serve(w http.ResponseWriter, request attachRequest) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if request.Method == http.MethodGet && request.Path == "/contests" {
+	switch request.Method + " " + request.Path {
+	case "GET /contests":
 		api(func(*http.Request) (any, error) { return a.list() })(w, r)
+		return
+	case "POST /contests":
+		// 初期化する前のフォルダを用意する。
+		api(func(*http.Request) (any, error) {
+			if !filepath.IsLocal(request.Root) {
+				return nil, badRequest("開いているフォルダの外です: %s", request.Root)
+			}
+			return map[string]bool{"ok": true}, os.MkdirAll(filepath.Join(a.folder, request.Root), 0o755)
+		})(w, r)
 		return
 	}
 	contest, err := a.contest(request.Root)
@@ -199,9 +226,6 @@ func (a *attachment) contest(root string) (*attachedContest, error) {
 	root = filepath.Clean(root)
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
-	if a.contests == nil {
-		return nil, errors.New("終了しています")
-	}
 	if contest := a.contests[root]; contest != nil {
 		return contest, nil
 	}
@@ -232,7 +256,49 @@ func (a *attachment) contest(root string) (*attachedContest, error) {
 	}))
 	contest := &attachedContest{routes: mux, live: running}
 	a.contests[root] = contest
+	go a.watch(root, h, running)
 	return contest, nil
+}
+
+const watchInterval = 2 * time.Second
+
+// watch は、ターミナルから pahcer を直接実行したときなど、ほかから変わったことを
+// 知らせる。見るのは結果のフォルダと設定の更新時刻だけなので、実行がいくつ
+// あっても、手元でないマシンの上でも軽い。
+func (a *attachment) watch(root string, h *handler, running *live) {
+	stamp := func() string {
+		stamp := ""
+		for _, name := range []string{filepath.Join("pahcer", "json"), "pahcer_config.toml"} {
+			if info, err := os.Stat(filepath.Join(h.root, name)); err == nil {
+				stamp += info.ModTime().String()
+			}
+			stamp += "\n"
+		}
+		return stamp
+	}
+	last := stamp()
+	ticker := time.NewTicker(watchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-a.closed:
+			return
+		case <-ticker.C:
+		}
+		if state, err := running.follow(); err != nil {
+			log.Printf("attach: %v", err)
+		} else if state != nil {
+			a.write(attachMessage{Type: "event", Name: "live", Root: root, Data: *state})
+		}
+		// 自分の実行が終わったことは live が知らせる。
+		if running.current().Running {
+			continue
+		}
+		if now := stamp(); now != last {
+			last = now
+			a.write(attachMessage{Type: "event", Name: "changed", Root: root})
+		}
+	}
 }
 
 // embedVisualizer は枠の中に置くページを作り、.pahcer-ui/visualizer の中での名前を

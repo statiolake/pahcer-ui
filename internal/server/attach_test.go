@@ -19,6 +19,7 @@ import (
 
 type attached struct {
 	t      *testing.T
+	stop   chan struct{}
 	in     *io.PipeWriter
 	lines  chan attachLine
 	ended  chan error
@@ -40,9 +41,9 @@ func attach(t *testing.T, folder string) *attached {
 	t.Helper()
 	requests, in := io.Pipe()
 	out, responses := io.Pipe()
-	a := &attached{t: t, in: in, lines: make(chan attachLine, 100), ended: make(chan error, 1)}
+	a := &attached{t: t, stop: make(chan struct{}), in: in, lines: make(chan attachLine, 100), ended: make(chan error, 1)}
 	go func() {
-		a.ended <- Attach(folder, requests, responses)
+		a.ended <- Attach(folder, requests, responses, a.stop)
 		responses.Close()
 	}()
 	go func() {
@@ -246,15 +247,22 @@ func TestAttachStopsTheWholeRun(t *testing.T) {
 		t.Error("子のプロセスが残っている")
 	}
 
+	// つながりが切れても実行は続き、止めるように頼めば止まる。
 	a.request(".", "POST", "/api/live", nil)
 	a.in.Close()
+	select {
+	case err := <-a.ended:
+		t.Fatalf("実行が終わる前に返った: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(a.stop)
 	select {
 	case err := <-a.ended:
 		if err != nil {
 			t.Error(err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Error("入力が閉じても終わらない")
+		t.Error("頼んでも終わらない")
 	}
 }
 
@@ -269,5 +277,39 @@ func TestAttachEmbedsTheVisualizer(t *testing.T) {
 	page, err := os.ReadFile(filepath.Join(folder, ".pahcer-ui/visualizer/pahcer-ui-embedded.htm"))
 	if err != nil || strings.Count(string(page), "devhub.onMessage") != 1 || !strings.Contains(string(page), `src="./vis.js"`) {
 		t.Errorf("%s, %v", page, err)
+	}
+}
+
+// 画面とつなぎ直すと別のプロセスになる。前のプロセスの実行の続きが見える。
+func TestAttachFollowsARunOfAnotherProcess(t *testing.T) {
+	folder := sampleWorkspace(t)
+	other := liveRecord{PID: os.Getpid() + 1, State: LiveState{Running: true, Total: 3, Done: 1}}
+	record := func() {
+		content, _ := json.Marshal(other)
+		write(t, folder, liveRecordName, string(content))
+	}
+	record()
+	a := attach(t, folder)
+	if _, body := a.request(".", "GET", "/api/live", nil); !strings.Contains(body, `"done":1`) {
+		t.Errorf("%s", body)
+	}
+	if status, _ := a.request(".", "POST", "/api/live", nil); status != 409 {
+		t.Errorf("同時に 2 つは走らせない: %d", status)
+	}
+	other.State.Running, other.State.Done, other.State.ExecutionID = false, 3, "x"
+	record()
+	if state := a.finished(); state.ExecutionID != "x" {
+		t.Errorf("%+v", state)
+	}
+
+	// 書き手がいなくなった記録は、いつまでも実行中とはみなさない。
+	other.State.Running = true
+	record()
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(filepath.Join(folder, liveRecordName), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := readLiveRecord(folder); err != nil || found.State.Running || found.State.Error == "" {
+		t.Errorf("%+v, %v", found, err)
 	}
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -82,8 +83,10 @@ type live struct {
 	ended    chan struct{}
 	baseline application.RunBaseline
 	scores   []domain.SeedScore
-	log      *os.File
+	output   *os.File
 	timer    *time.Timer
+	// inherited は、自分では走らせていない間に見つけた、ほかのプロセスの実行。
+	inherited *LiveState
 }
 
 type liveRunRequest struct {
@@ -94,7 +97,12 @@ type liveRunRequest struct {
 }
 
 func (l *live) routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/live", api(func(*http.Request) (any, error) { return l.current(), nil }))
+	mux.HandleFunc("GET /api/live", api(func(*http.Request) (any, error) {
+		if _, err := l.follow(); err != nil {
+			return nil, err
+		}
+		return l.current(), nil
+	}))
 	mux.HandleFunc("POST /api/live", api(func(r *http.Request) (any, error) {
 		request, err := decode[liveRunRequest](r)
 		if err != nil {
@@ -102,7 +110,14 @@ func (l *live) routes(mux *http.ServeMux) {
 		}
 		return l.start(request)
 	}))
-	mux.HandleFunc("POST /api/live/stop", api(func(*http.Request) (any, error) { return l.requestStop(), nil }))
+	mux.HandleFunc("POST /api/live/stop", api(func(*http.Request) (any, error) {
+		if record, err := readLiveRecord(l.h.root); err != nil {
+			return nil, err
+		} else if record != nil && record.State.Running {
+			return record.State, stopRecorded(record)
+		}
+		return l.requestStop(), nil
+	}))
 	mux.HandleFunc("POST /api/live/comment", api(func(r *http.Request) (any, error) {
 		body, err := decode[struct {
 			Comment string `json:"comment"`
@@ -136,6 +151,12 @@ func (l *live) start(request liveRunRequest) (LiveState, error) {
 	if chosen.EndSeed == chosen.StartSeed {
 		return LiveState{}, badRequest("走らせる seed がありません。終わりの seed は始まりより大きくしてください")
 	}
+	running := &httpError{http.StatusConflict, "すでに実行しています。終わるのを待つか、止めてからもう一度実行してください"}
+	if record, err := readLiveRecord(l.h.root); err != nil {
+		return LiveState{}, err
+	} else if record != nil && record.State.Running {
+		return LiveState{}, running
+	}
 	baseline, err := l.overview.Baseline(chosen.StartSeed, chosen.EndSeed)
 	if err != nil {
 		return LiveState{}, err
@@ -148,9 +169,9 @@ func (l *live) start(request liveRunRequest) (LiveState, error) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	if l.state.Running {
-		return LiveState{}, &httpError{http.StatusConflict, "すでに実行しています。終わるのを待つか、止めてからもう一度実行してください"}
+		return LiveState{}, running
 	}
-	if l.log, err = os.Create(logPath); err != nil {
+	if l.output, err = os.Create(logPath); err != nil {
 		return LiveState{}, err
 	}
 	l.baseline, l.scores = baseline, nil
@@ -162,6 +183,12 @@ func (l *live) start(request liveRunRequest) (LiveState, error) {
 		Comment:         request.Comment,
 		Total:           chosen.EndSeed - chosen.StartSeed,
 	}
+	l.inherited = nil
+	if err := writeLiveRecord(l.h.root, l.state); err != nil {
+		l.state.Running = false
+		return LiveState{}, errors.Join(err, l.output.Close())
+	}
+	go l.record(l.ended)
 	go l.run(request)
 	return l.snapshot(), nil
 }
@@ -225,11 +252,53 @@ func (l *live) run(request liveRunRequest) {
 		l.timer.Stop()
 		l.timer = nil
 	}
-	if closeErr := l.log.Close(); closeErr != nil && l.state.Error == "" {
+	if closeErr := l.output.Close(); closeErr != nil && l.state.Error == "" {
 		l.state.Error = closeErr.Error()
+	}
+	if recordErr := writeLiveRecord(l.h.root, l.snapshot()); recordErr != nil && l.state.Error == "" {
+		l.state.Error = recordErr.Error()
 	}
 	l.notify(l.snapshot())
 	close(l.ended)
+}
+
+// record は、走っている間の様子をファイルに書き続ける。
+func (l *live) record(ended <-chan struct{}) {
+	ticker := time.NewTicker(recordInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ended:
+			return
+		case <-ticker.C:
+		}
+		l.mutex.Lock()
+		if l.state.Running {
+			if err := writeLiveRecord(l.h.root, l.snapshot()); err != nil {
+				log.Printf("live: %v", err)
+			}
+		}
+		l.mutex.Unlock()
+	}
+}
+
+// follow は、ほかのプロセスが走らせている実行を見つけ、様子が変わっていれば返す。
+func (l *live) follow() (*LiveState, error) {
+	record, err := readLiveRecord(l.h.root)
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	if err != nil || record == nil || l.state.Running {
+		return nil, err
+	}
+	// 見つけたときにもう終わっていた実行は、知らせるまでもない。
+	if l.inherited == nil && !record.State.Running {
+		return nil, nil
+	}
+	if l.inherited != nil && !l.inherited.Running {
+		return nil, nil
+	}
+	l.inherited = &record.State
+	return l.inherited, nil
 }
 
 // livePahcer は、走っている間の様子を live に伝える Pahcer。
@@ -279,7 +348,7 @@ func (l *live) addCase(c nativeadapter.LiveCase) {
 }
 
 func (l *live) addOutput(line string) {
-	l.log.WriteString(line + "\n")
+	l.output.WriteString(line + "\n")
 	if line = strings.TrimRight(line, " \t\r"); line == "" {
 		return
 	}
@@ -319,6 +388,9 @@ func (l *live) snapshot() LiveState {
 func (l *live) current() LiveState {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
+	if l.inherited != nil {
+		return *l.inherited
+	}
 	return l.snapshot()
 }
 
@@ -332,9 +404,12 @@ func (l *live) requestStop() LiveState {
 	return l.snapshot()
 }
 
-// finish は、走っていれば止めて、終わるのを待つ。
-func (l *live) finish() {
-	if l.requestStop().Running {
-		<-l.ended
+// wait は、自分が走らせている実行が終わるのを待つ。
+func (l *live) wait() {
+	l.mutex.Lock()
+	running, ended := l.state.Running, l.ended
+	l.mutex.Unlock()
+	if running {
+		<-ended
 	}
 }

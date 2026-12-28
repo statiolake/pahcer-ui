@@ -157,6 +157,10 @@ func (l *live) start(request liveRunRequest) (LiveState, error) {
 	} else if record != nil && record.State.Running {
 		return LiveState{}, running
 	}
+	// ほかのアプリの実行は様子を見せられないので、始める前に断る。
+	if err := (nativeadapter.RunLock{Root: l.h.root}).Check(); err != nil && !l.current().Running {
+		return LiveState{}, &httpError{http.StatusConflict, err.Error()}
+	}
 	baseline, err := l.overview.Baseline(chosen.StartSeed, chosen.EndSeed)
 	if err != nil {
 		return LiveState{}, err

@@ -20,9 +20,21 @@ const (
 // の ID は WASM では使えないので、実行中は印の時刻を更新し続ける。
 type RunLock struct{ Root string }
 
+func (l RunLock) path() string { return filepath.Join(l.Root, ".pahcer-ui", "lock", "run") }
+
+var errRunning = &application.PreconditionFailedError{Message: "このフォルダの前のテスト実行がまだ終わっていません (別のウィンドウや別のアプリで始めたものかもしれません)。終わるのを待つか、実行中のところで止めてから、もう一度実行してください。実行中のアプリを閉じた直後なら、15 秒ほど待つと実行できます"}
+
+// Check は、いま実行を始められるかを、始める前に確かめる。
+func (l RunLock) Check() error {
+	if isStale(l.path()) {
+		return nil
+	}
+	return errRunning
+}
+
 func (l RunLock) Acquire() (func(), error) {
-	dir := filepath.Join(l.Root, ".pahcer-ui", "lock")
-	path := filepath.Join(dir, "run")
+	path := l.path()
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -38,7 +50,7 @@ func (l RunLock) Acquire() (func(), error) {
 		file, err = createNew(path)
 	}
 	if errors.Is(err, fs.ErrExist) {
-		return nil, &application.PreconditionFailedError{Message: "このフォルダの前のテスト実行がまだ終わっていません (別のウィンドウや別のアプリで始めたものかもしれません)。終わるのを待つか、実行中のところで止めてから、もう一度実行してください。実行中のアプリを閉じた直後なら、15 秒ほど待つと実行できます"}
+		return nil, errRunning
 	}
 	if err != nil {
 		return nil, err

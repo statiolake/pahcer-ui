@@ -15,6 +15,7 @@ import (
 
 	"github.com/statiolake/vscode-pahcer-ui/internal/application"
 	"github.com/statiolake/vscode-pahcer-ui/internal/domain"
+	"github.com/statiolake/vscode-pahcer-ui/internal/nativeadapter"
 )
 
 type attached struct {
@@ -277,6 +278,23 @@ func TestAttachEmbedsTheVisualizer(t *testing.T) {
 	page, err := os.ReadFile(filepath.Join(folder, ".pahcer-ui/visualizer/pahcer-ui-embedded.htm"))
 	if err != nil || strings.Count(string(page), "devhub.onMessage") != 1 || !strings.Contains(string(page), `src="./vis.js"`) {
 		t.Errorf("%s, %v", page, err)
+	}
+}
+
+// ほかのアプリの実行中は、始める前に断る。
+func TestAttachRefusesWhileAnotherAppRuns(t *testing.T) {
+	folder := sampleWorkspace(t)
+	release, err := nativeadapter.RunLock{Root: folder}.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := attach(t, folder)
+	if status, body := a.request(".", "POST", "/api/live", nil); status != 409 || !strings.Contains(body, "別のアプリ") {
+		t.Errorf("%d %s", status, body)
+	}
+	release()
+	if err := (nativeadapter.RunLock{Root: folder}).Check(); err != nil {
+		t.Error(err)
 	}
 }
 

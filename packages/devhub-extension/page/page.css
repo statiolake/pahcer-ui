@@ -681,7 +681,7 @@
 
 @media (width < 340px) {
   .seed-row {
-    grid-template-columns: 4em minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 4em minmax(0, 1fr) minmax(6.5em, 1fr);
   }
 
   .seed-row > :nth-child(3),

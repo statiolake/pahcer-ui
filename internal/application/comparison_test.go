@@ -138,6 +138,11 @@ func TestViewFilterAndSubRank(t *testing.T) {
 	if view.Stats[0].SubRank != nil {
 		t.Errorf("subRank = %v", *view.Stats[0].SubRank)
 	}
+	// 比較の和は「または」になる。両方が成り立って 2 になる Seed も、グラフと表の両方に残す。
+	view = BuildComparisonView(viewData(), ComparisonViewOptions{XAxis: "seed", YAxis: "absScore", Filter: "(seed >= 0) + (seed == 0)"})
+	if len(view.Chart.Datasets[0].Data) != 3 || view.Stats[0].FilteredCount != 3 {
+		t.Errorf("or = %+v", view)
+	}
 	view = BuildComparisonView(viewData(), ComparisonViewOptions{XAxis: "seed", YAxis: "absScore", Filter: "$w > 0"})
 	if len(view.EvaluationErrors) != 1 || view.Stats[0].FilteredCount != 1 || view.Stats[1].FilteredCount != 0 {
 		t.Errorf("view = %+v", view)

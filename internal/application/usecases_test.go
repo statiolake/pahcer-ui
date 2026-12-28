@@ -4,7 +4,6 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,7 +143,7 @@ func newRunFixture() *runFixture {
 		Executions: f.executions,
 		TestCases:  f.testCases,
 		Config:     f.config,
-		Running:    new(atomic.Bool),
+		Lock:       fakeLock{},
 	}
 	return f
 }

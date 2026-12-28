@@ -85,7 +85,7 @@ function Chart(props: ComparisonViewProps & { ids: string[] }) {
     return (
       <ViewMessage
         text="スコアがありません"
-        detail="pahcer が結果を書く前に終わった実行です。ケースごとの出力は左の一覧から開けます。"
+        detail="pahcer が結果を書く前に終わったか、結果を読めない実行です。ケースごとの出力は左の一覧から開けます。"
       />
     );
   }
@@ -93,7 +93,7 @@ function Chart(props: ComparisonViewProps & { ids: string[] }) {
     <>
       {unscored > 0 && (
         <div className="notice">
-          出力のみの実行 {unscored} 件はスコアがないため、グラフと表には含まれません。
+          選んだうち {unscored} 件はスコアがないため、グラフと表には含まれません。
         </div>
       )}
       <ComparisonPanel

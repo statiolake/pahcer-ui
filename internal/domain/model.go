@@ -30,25 +30,34 @@ type Execution struct {
 	Comment    string
 	TagName    *string
 	CommitHash string
-	// OutputOnly は、pahcer が結果を書く前に終わった実行であることを示す。
-	// ケースの出力だけがあり、スコアはない。StartTime は最後の出力の時刻。
+	// OutputOnly は、ケースの出力だけがありスコアのない実行であることを示す。
+	// pahcer が結果を書く前に終わった実行では、StartTime は最後の出力の時刻。
 	OutputOnly bool
+	// Problem は pahcer の結果を読めない理由。空なら読めている。読めない実行にも
+	// スコアはないので、OutputOnly も true になる。
+	Problem string
 }
 
 // pahcer の ID と同じ日時で始めるので、ID の順がそのまま時刻の順になる。
 // 接尾辞があるので、pahcer の ID とは重ならない。
-const outputOnlyTimeLayout = "20060102_150405"
+const idTimeLayout = "20060102_150405"
 
 var outputOnlyID = regexp.MustCompile(`^(\d{8}_\d{6})_outputonly(?:_\d+)?$`)
 
 // NewOutputOnlyID は出力だけの実行の ID を作る。同じ秒の 2 つ目からは sequence を
 // 2, 3, … と進めて区別する。
 func NewOutputOnlyID(lastOutput time.Time, sequence int) string {
-	id := lastOutput.Local().Format(outputOnlyTimeLayout) + "_outputonly"
+	id := lastOutput.Local().Format(idTimeLayout) + "_outputonly"
 	if sequence > 1 {
 		id += "_" + strconv.Itoa(sequence)
 	}
 	return id
+}
+
+// ParseResultID は pahcer が付けた ID から、実行を始めた時刻を読む。
+func ParseResultID(id string) (start time.Time, ok bool) {
+	start, err := time.ParseInLocation(idTimeLayout, id, time.Local)
+	return start, err == nil
 }
 
 // ParseOutputOnlyID は出力だけの実行の ID から時刻を読む。それ以外の ID では
@@ -58,7 +67,7 @@ func ParseOutputOnlyID(id string) (lastOutput time.Time, ok bool) {
 	if match == nil {
 		return time.Time{}, false
 	}
-	lastOutput, err := time.ParseInLocation(outputOnlyTimeLayout, match[1], time.Local)
+	lastOutput, err := time.ParseInLocation(idTimeLayout, match[1], time.Local)
 	return lastOutput, err == nil
 }
 

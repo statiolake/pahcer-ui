@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,7 +58,7 @@ func newRun(t *testing.T) (application.Run, *scriptedPahcer) {
 		Executions: ExecutionRepository{Root: root},
 		TestCases:  TestCaseRepository{Root: root},
 		Config:     PahcerConfigRepository{Root: root},
-		Running:    new(atomic.Bool),
+		Lock:       RunLock{Root: root},
 	}, pahcer
 }
 
@@ -185,11 +184,13 @@ func TestLeftoversAreKeptBeforeTheNextRun(t *testing.T) {
 	t.Run("結果のあとに書かれた出力は、別の中断した実行のもの", func(t *testing.T) {
 		run, pahcer := newRun(t)
 		id := pahcer.writeResult(time.Now().Add(-time.Hour), 0, 1)
-		old := time.Now().Add(-30 * time.Minute)
-		if err := os.Chtimes(resultPath(pahcer.root, id), old, old); err != nil {
-			t.Fatal(err)
-		}
+		age(t, 30*time.Minute, resultPath(pahcer.root, id))
 		pahcer.writeOutputs("T", 0)
+		age(t, 20*time.Minute, pahcer.outputs(0)...)
+		// コメントを付けても、結果が書かれた時刻は変わらない。
+		if ok, err := application.UpdateComment(run.Executions, id, "memo"); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
 		pahcer.run = complete(pahcer)
 		if _, err := run.Handle(application.RunRequest{}); err != nil {
 			t.Fatal(err)
@@ -198,8 +199,174 @@ func TestLeftoversAreKeptBeforeTheNextRun(t *testing.T) {
 	})
 }
 
+// age はファイルを古くする。
+func age(t *testing.T, by time.Duration, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		if err := os.Chtimes(path, time.Now().Add(-by), time.Now().Add(-by)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (p *scriptedPahcer) outputs(seeds ...int) []string {
+	paths := []string{}
+	for _, seed := range seeds {
+		paths = append(paths, filepath.Join(p.root, "tools/out", seedFile(seed)), filepath.Join(p.root, "tools/err", seedFile(seed)))
+	}
+	return paths
+}
+
+// ターミナルで実行中の pahcer の出力を持っていくと、1 つの実行が 2 つに割れる。
+func TestOutputsBeingWrittenAreLeftAlone(t *testing.T) {
+	run, pahcer := newRun(t)
+	pahcer.run = func() error { t.Error("pahcer started"); return nil }
+	pahcer.writeOutputs("T", 0)
+	time.AfterFunc(time.Second, func() { pahcer.writeOutputs("T", 1) })
+	var precondition *application.PreconditionFailedError
+	if _, err := run.Handle(application.RunRequest{}); !errors.As(err, &precondition) {
+		t.Errorf("err = %v", err)
+	}
+	expectArchived(t, pahcer.root)
+	for _, path := range pahcer.outputs(0, 1) {
+		if _, err := os.Stat(path); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// 移す途中で失敗しても、残りは次の実行の前に、混ざらずに同じ実行へ移る。
+func TestFailedArchiveIsResumed(t *testing.T) {
+	run, pahcer := newRun(t)
+	obstacle := ""
+	pahcer.run = func() error {
+		start := time.Now()
+		pahcer.writeOutputs("A", 0, 1)
+		obstacle = filepath.Join(resultDir(pahcer.root, pahcer.writeResult(start, 0, 1)), "err")
+		writeFile(t, obstacle, "")
+		return nil
+	}
+	if _, err := run.Handle(application.RunRequest{}); err == nil {
+		t.Fatal("failure not reported")
+	}
+	if err := os.Remove(obstacle); err != nil {
+		t.Fatal(err)
+	}
+	// 1 つだけは移せていたことにする。
+	id := strings.TrimPrefix(filepath.Base(filepath.Dir(obstacle)), "result_")
+	moved := CaseFiles{Root: pahcer.root}.Path(application.CaseFileOutput, id, 0)
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(pahcer.outputs(0)[0], moved); err != nil {
+		t.Fatal(err)
+	}
+	pahcer.run = func() error {
+		pahcer.writeOutputs("B", 0)
+		pahcer.writeResult(time.Now().Add(time.Hour), 0)
+		return nil
+	}
+	if _, err := run.Handle(application.RunRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	expectArchived(t, pahcer.root, "結果あり 0=B", "結果あり 0=A 1=A")
+	cases, err := run.TestCases.FindByExecutionID(id)
+	if err != nil || cases[1].StderrVars["x"] != 2 {
+		t.Errorf("cases = %+v, %v", cases, err)
+	}
+}
+
+// 利用者がフォルダを残すために置いたファイルは動かさない。seed を 4 桁にして
+// いない設定の出力も、次の実行に混ぜない。
+func TestOtherFilesInTheOutputFolders(t *testing.T) {
+	run, pahcer := newRun(t)
+	keep := filepath.Join(pahcer.root, "tools/out/.gitkeep")
+	writeFile(t, keep, "")
+	unpadded := filepath.Join(pahcer.root, "tools/out/7.txt")
+	writeFile(t, unpadded, "old")
+	age(t, time.Minute, unpadded)
+	pahcer.run = func() error {
+		pahcer.writeOutputs("A", 0)
+		id := pahcer.writeResult(time.Now(), 0)
+		if _, err := os.Stat(unpadded); !os.IsNotExist(err) {
+			t.Errorf("%s: %v", id, err)
+		}
+		return nil
+	}
+	if _, err := run.Handle(application.RunRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	expectArchived(t, pahcer.root, "結果あり 0=A", "出力のみ ")
+	if _, err := os.Stat(keep); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestUnreadableNewResultKeepsItsOutputs(t *testing.T) {
+	run, pahcer := newRun(t)
+	pahcer.run = func() error {
+		pahcer.writeOutputs("A", 0)
+		writeFile(t, resultPath(pahcer.root, "20260101_000000"), "{")
+		return nil
+	}
+	if _, err := run.Handle(application.RunRequest{}); err == nil || !strings.Contains(err.Error(), "result_20260101_000000.json") {
+		t.Errorf("err = %v", err)
+	}
+	expectArchived(t, pahcer.root, "出力のみ 0=A")
+	pahcer.run = func() error {
+		pahcer.writeOutputs("B", 0)
+		pahcer.writeResult(time.Now(), 0)
+		return nil
+	}
+	if _, err := run.Handle(application.RunRequest{}); err != nil {
+		t.Errorf("壊れた結果があっても実行できる: %v", err)
+	}
+	expectArchived(t, pahcer.root, "結果あり 0=B", "出力のみ 0=A")
+}
+
+func TestRunLock(t *testing.T) {
+	root := t.TempDir()
+	release, err := RunLock{Root: root}.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var precondition *application.PreconditionFailedError
+	if _, err := (RunLock{Root: root}).Acquire(); !errors.As(err, &precondition) {
+		t.Errorf("err = %v", err)
+	}
+	if other, err := (RunLock{Root: t.TempDir()}).Acquire(); err != nil {
+		t.Error(err)
+	} else {
+		other()
+	}
+	release()
+	// アプリが途中で終わって残った印は、古くなれば無効になる。
+	path := filepath.Join(root, ".pahcer-ui/lock/run")
+	writeFile(t, path, "")
+	if _, err := (RunLock{Root: root}).Acquire(); err == nil {
+		t.Error("a fresh mark was ignored")
+	}
+	age(t, runLockStale+time.Second, path)
+	release, err = RunLock{Root: root}.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(runLockRefresh + time.Second)
+	if info, err := os.Stat(path); err != nil || time.Since(info.ModTime()) > runLockRefresh {
+		t.Errorf("not refreshed: %v", err)
+	}
+	release()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("mark remains: %v", err)
+	}
+}
+
 func TestRunWithoutAnyOutputReportsPahcersError(t *testing.T) {
 	run, pahcer := newRun(t)
+	pahcer.run = func() error { return nil }
+	if _, err := run.Handle(application.RunRequest{}); err == nil || !strings.Contains(err.Error(), "out_dir") {
+		t.Errorf("err = %v", err)
+	}
 	broken := errors.New("compile error")
 	pahcer.run = func() error { return broken }
 	if _, err := run.Handle(application.RunRequest{}); err != broken {

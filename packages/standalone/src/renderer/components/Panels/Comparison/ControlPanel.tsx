@@ -242,8 +242,9 @@ export function ControlPanel({
             </li>
           </ul>
           <p>
-            <strong>標準エラー出力の変数:</strong> 標準エラー出力の先頭100行と末尾100行から{' '}
-            <code>$varname = value</code> 形式で抽出 (末尾の値が同名変数より優先)
+            <strong>標準エラー出力の変数:</strong> 標準エラー出力の全体から{' '}
+            <code>$varname = value</code> 形式で、1 行に 1 つ抽出 (同名の変数は後の行が優先)。0.4.5
+            までの版で実行した結果には、先頭と末尾の100行ずつから抽出した値が残っています
           </p>
           <p>
             <strong>Filter:</strong>{' '}
@@ -252,6 +253,11 @@ export function ControlPanel({
           <ul>
             <li>
               例: <code>N &gt;= 100</code>, <code>N == 50</code>, <code>N * M &lt;= 1000</code>
+            </li>
+            <li>
+              結果が <code>0</code> 以外の Seed を残します。
+              <code>(N &gt;= 100) + (M == 5)</code>{' '}
+              のように足すと「または」、掛けると「かつ」になります
             </li>
           </ul>
           <p>

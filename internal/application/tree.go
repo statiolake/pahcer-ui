@@ -18,6 +18,8 @@ type TreeExecutionSummary struct {
 	CommitHash      string  `json:"commitHash,omitempty"`
 	// OutputOnly の実行にはスコアがない。ケースのスコアは 0 だが、意味を持たない。
 	OutputOnly bool `json:"outputOnly,omitempty"`
+	// Problem は pahcer の結果を読めない理由。あれば OutputOnly も true。
+	Problem string `json:"problem,omitempty"`
 }
 
 type TreeTestCaseSummary struct {
@@ -274,6 +276,7 @@ func toSummary(e domain.Execution) TreeExecutionSummary {
 		TagName:         e.TagName,
 		CommitHash:      e.CommitHash,
 		OutputOnly:      e.OutputOnly,
+		Problem:         e.Problem,
 	}
 }
 

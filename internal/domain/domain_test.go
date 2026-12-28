@@ -4,7 +4,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -127,33 +126,6 @@ func TestRankSubmissions(t *testing.T) {
 func TestSameSeedSets(t *testing.T) {
 	if !SameSeedSets(nil) || !SameSeedSets([][]int{{1, 2}, {2, 1}}) || SameSeedSets([][]int{{1}, {2}}) {
 		t.Error("SameSeedSets is wrong")
-	}
-}
-
-func TestParseStderrVariables(t *testing.T) {
-	got := ParseStderrVariables(Excerpt{Head: "noise\n$a = 1\n$b=-2.5 trailing\n$a = 3\n"})
-	if !maps.Equal(got, map[string]float64{"a": 3, "b": -2.5}) {
-		t.Errorf("got %v", got)
-	}
-
-	lines := make([]string, 500)
-	lines[0], lines[250], lines[499] = "$first = 1", "$middle = 2", "$last = 3"
-	got = ParseStderrVariables(Excerpt{Head: strings.Join(lines, "\n")})
-	if !maps.Equal(got, map[string]float64{"first": 1, "last": 3}) {
-		t.Errorf("long: %v", got)
-	}
-}
-
-func TestParseStderrVariablesOfCutExcerpt(t *testing.T) {
-	// 切れ目の数は途中で終わっているので読まない。先頭と末尾の 100 行だけを見る。
-	middle := strings.Repeat("noise\n", 200)
-	e := NewCutExcerpt("$head = 1\n"+middle+"$far = 2\n$cut = 12.", "5\n$early = 3\n"+middle+"$tail = 4\n$head = 9\n", 1<<40)
-	if got := ParseStderrVariables(e); !maps.Equal(got, map[string]float64{"head": 9, "tail": 4}) {
-		t.Errorf("got %v", got)
-	}
-	e = NewCutExcerpt("$a = 1 $b\n$cut = 12.", "5 $c = 3", 1<<40)
-	if got := ParseStderrVariables(e); !maps.Equal(got, map[string]float64{"a": 1, "c": 3}) {
-		t.Errorf("one line: %v", got)
 	}
 }
 

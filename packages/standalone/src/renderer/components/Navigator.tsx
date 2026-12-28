@@ -60,6 +60,9 @@ type NavigatorProps = {
 };
 
 function executionIcon(stats: TreeExecutionStats) {
+  if (stats.execution.problem) {
+    return <IconWarning color="danger" />;
+  }
   if (stats.execution.outputOnly) {
     return <IconQuestion color="muted" />;
   }
@@ -86,15 +89,24 @@ function buildRows(props: NavigatorProps): Row[] {
     for (const stats of props.tree.executionStatsList) {
       const id = stats.execution.id;
       const children = props.openExecutions.get(id);
-      const { outputOnly } = stats.execution;
+      const { outputOnly, problem } = stats.execution;
+      const withoutScore = problem
+        ? {
+            label: '結果を読めません',
+            tooltip: `結果を読めないため、スコアはありません。ファイルを直すか消してください: ${problem}`,
+          }
+        : {
+            label: '出力のみ',
+            tooltip: 'pahcer が結果を書く前に終わったため、スコアはありません',
+          };
       rows.push({
         key: id,
         depth: 0,
         icon: executionIcon(stats),
         label: outputOnly
-          ? `${stats.execution.shortTitle}  出力のみ`
+          ? `${stats.execution.shortTitle}  ${withoutScore.label}`
           : `${stats.execution.shortTitle}  ${stats.averageScore.toFixed(1)} (${stats.averageRelativeScore.toFixed(2)}%)`,
-        tooltip: outputOnly ? 'pahcer が結果を書く前に終わったため、スコアはありません' : undefined,
+        tooltip: outputOnly ? withoutScore.tooltip : undefined,
         commitHash: stats.execution.commitHash,
         description: stats.execution.comment,
         focus: { kind: 'runs', anchor: id },

@@ -34,12 +34,7 @@ func (l RunLock) Check() error {
 
 func (l RunLock) Acquire() (func(), error) {
 	path := l.path()
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	// 実行の前後のコミットに印が入らないようにする。
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644); err != nil {
+	if err := MakeUntrackedDir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
 	file, err := createNew(path)
@@ -80,6 +75,14 @@ func (l RunLock) Acquire() (func(), error) {
 		// 消せずに残っても、更新が止まるのでやがて無効になる。
 		_ = os.Remove(path)
 	}, nil
+}
+
+// MakeUntrackedDir は、実行の前後のコミットに中身が入らないフォルダを作る。
+func MakeUntrackedDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644)
 }
 
 func createNew(path string) (*os.File, error) {

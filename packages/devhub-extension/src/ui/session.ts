@@ -158,7 +158,11 @@ export class PageSession {
       this.#ctx.ui.notify('info', 'Pahcer で実行しているテストはありません。');
       return;
     }
-    await this.#core.request(this.#root, 'POST', '/api/live/stop');
+    try {
+      await this.#core.request(this.#root, 'POST', '/api/live/stop');
+    } catch (error) {
+      this.#report(error);
+    }
   }
 
   // ---- 開く ----
@@ -489,7 +493,7 @@ export class PageSession {
         return null;
       }
       case 'openLog':
-        await this.#core.open(`${this.#root}/.pahcer-ui/last-run.log`);
+        await this.#core.open(`${this.#root}/.pahcer-ui/live/output.log`);
         return null;
       case 'diff':
         await this.#showDiff(act.executionIds, '');

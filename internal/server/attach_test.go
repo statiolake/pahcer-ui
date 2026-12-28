@@ -198,6 +198,10 @@ func TestAttachRunsAndReportsProgress(t *testing.T) {
 	if log, err := os.ReadFile(filepath.Join(folder, RunLogName)); err != nil || string(log) != "   Compiling answer\n" {
 		t.Errorf("%q, %v", log, err)
 	}
+	// 実行の様子は変わり続けるので、結果のコミットに入れない。
+	if ignore, err := os.ReadFile(filepath.Join(folder, liveDir, ".gitignore")); err != nil || string(ignore) != "*\n" {
+		t.Errorf("%q, %v", ignore, err)
+	}
 
 	_, body = a.request(".", "GET", "/api/overview/20260102_120000?base=previous", nil)
 	var detail application.RunDetail

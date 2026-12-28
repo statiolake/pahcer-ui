@@ -32,7 +32,7 @@ const (
 )
 
 // RunLogName は、最後の実行で pahcer やコンパイラが表示したものを残すファイル。
-var RunLogName = filepath.Join(".pahcer-ui", "last-run.log")
+var RunLogName = filepath.Join(liveDir, "output.log")
 
 // LiveSeed は終わったケースと、前の実行からの変化。
 type LiveSeed struct {
@@ -166,7 +166,7 @@ func (l *live) start(request liveRunRequest) (LiveState, error) {
 		return LiveState{}, err
 	}
 	logPath := filepath.Join(l.h.root, RunLogName)
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+	if err := nativeadapter.MakeUntrackedDir(filepath.Dir(logPath)); err != nil {
 		return LiveState{}, err
 	}
 

@@ -12,7 +12,10 @@ import (
 
 // 実行の様子は、画面とのつながりが切れても続くので、ファイルにも残す。
 // つなぎ直した別のプロセスは、これを読んで続きを見せ、止めることもできる。
-var liveRecordName = filepath.Join(".pahcer-ui", "live.json")
+var (
+	liveDir        = filepath.Join(".pahcer-ui", "live")
+	liveRecordName = filepath.Join(liveDir, "state.json")
+)
 
 const (
 	recordInterval = time.Second
